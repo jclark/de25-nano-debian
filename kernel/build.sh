@@ -124,4 +124,20 @@ cp "$deb" "$out/"
 for o in SENSORS_ALTERA_SOCFPGA_HWMON=y DW_AXI_DMAC=m FB_SIMPLE=y OF_CONFIGFS=y; do
     grep -q "^CONFIG_$o" "$out/config" || { echo "kernel/build.sh: CONFIG_$o is not in the result" >&2; exit 1; }
 done
+# The board's device tree as the package installs it. boot.cmd names it (fdtfile); the core
+# images' overlays need its __symbols__; and Linux has the QSPI flash, /dev/mtd0, which
+# de25-fpga writes, only if the tree describes the flash under the controller that U-Boot
+# enables (an rc4 build without the flash node booted fine and had no /dev/mtd0).
+dtb=altera/socfpga_agilex5_de25_nano.dtb
+if command -v dpkg-deb >/dev/null; then
+    pkg=$(dpkg-deb -f "$deb" Package)
+    dpkg-deb --fsys-tarfile "$deb" | tar -xO "./usr/lib/${pkg}/$dtb" > "$work/board.dtb" 2>/dev/null || :
+else
+    cp "$work/linux-obj/arch/arm64/boot/dts/$dtb" "$work/board.dtb" 2>/dev/null || :
+fi
+[ -s "$work/board.dtb" ] || { echo "kernel/build.sh: the package has no $dtb" >&2; exit 1; }
+for s in __symbols__ cdns,qspi-nor jedec,spi-nor fixed-partitions; do
+    grep -q -a -F "$s" "$work/board.dtb" ||
+        { echo "kernel/build.sh: the board's device tree has no $s (see the comment above this check)" >&2; exit 1; }
+done
 ls -l "$out"
