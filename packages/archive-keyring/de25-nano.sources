@@ -1,0 +1,7 @@
+# The APT archive of https://github.com/jclark/de25-nano-debian: the kernel, U-Boot, the
+# HPS image, the base core and de25-fpga. From package de25-nano-archive-keyring.
+Types: deb
+URIs: https://jclark.github.io/de25-nano-debian/
+Suites: trixie
+Components: main
+Signed-By: /usr/share/keyrings/de25-nano-archive-keyring.asc

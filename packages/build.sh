@@ -5,12 +5,16 @@
 # Output, in out/packages/:
 #   de25-nano-fpga-tools_<version>_all.deb         de25-fpga, the fan and HDMI scripts
 #   de25-nano-u-boot_<version>_arm64.deb           u-boot.itb and boot.scr, for the SD card
+#   de25-nano-archive-keyring_<version>_all.deb    the APT archive's key and source
+#   linux-image-de25-nano_<version>_arm64.deb      depends on the kernel of Task K
 #   de25-nano-hps-image-base_<version>_arm64.deb   the HPS image for the flash
 #   de25-nano-core-base_<version>_arm64.deb        the base core image and its overlay
 #   de25-nano-hps-image-base_<version>.hps.jic     that HPS image, for writing over JTAG
 # Needs: dpkg-deb and mkimage (Debian and Ubuntu: packages dpkg and u-boot-tools), or else
-#        Docker; out/u-boot/u-boot.itb (Task B) for the second; out/fpga/base (Task F) for
-#        the last three. Without Task F only the first two are made.
+#        Docker; out/u-boot/u-boot.itb (Task B) for the second; out/kernel (Task K) for the
+#        fourth; out/fpga/base (Task F) for the last three. Without Task F only the first
+#        four are made. The keyring package is made only when
+#        packages/archive-keyring/de25-nano-archive.asc is there.
 #
 # The versions are in packages/VERSIONS. An HPS image package that is already in out/packages
 # with the version named there is kept, not made again: a rebuild gives an HPS image that
@@ -23,7 +27,7 @@ set -eu
 top=$(cd "$(dirname "$0")/.." && pwd)
 out=$top/out/packages
 fail() { echo "packages/build.sh: $*" >&2; exit 1; }
-[ $# -eq 0 ] || { sed -n '2,21p' "$0"; exit 2; }
+[ $# -eq 0 ] || { sed -n '2,25p' "$0"; exit 2; }
 . "$top/packages/VERSIONS"
 boot=$(cat "$top/fpga/BOOT_NAME")
 mkdir -p "$out"
@@ -45,6 +49,19 @@ itb=$top/out/u-boot/u-boot.itb
 [ -f "$itb" ] || fail "no $itb: build Task B first (u-boot/build.sh)"
 rm -f "$out"/de25-nano-u-boot_*.deb
 inner u-boot "$UBOOT_VERSION" "$itb" "$out"
+
+key=$top/packages/archive-keyring/de25-nano-archive.asc
+rm -f "$out"/de25-nano-archive-keyring_*.deb
+if [ -f "$key" ]; then
+    inner keyring "$KEYRING_VERSION" "$key" "$out"
+else
+    echo "packages/build.sh: no $key: the keyring package is not made"
+fi
+
+kdeb=$(ls "$top"/out/kernel/linux-image-*_arm64.deb 2>/dev/null | head -n 1)
+[ -n "$kdeb" ] || fail "no kernel package in out/kernel: build Task K first (kernel/build.sh)"
+rm -f "$out"/linux-image-de25-nano_*.deb
+inner kernel "$kdeb" "$out"
 
 f=$top/out/fpga/base
 if [ -n "${NOFPGA:-}" ] || [ ! -f "$f/hps.rpd" ] || [ ! -f "$f/fpga.rbf" ] || [ ! -f "$f/fpga.dtbo" ]; then

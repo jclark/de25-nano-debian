@@ -5,7 +5,8 @@ flowchart LR
   deb(["Debian archive"]) --> m["Build the image"]
   s(["build-image, files/"]) --> m
   k[/"linux-image-...arm64.deb<br/>from Task K"/] --> m
-  t[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot<br/>from Task P"/] --> m
+  t[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot,<br/>linux-image-de25-nano<br/>from Task P"/] --> m
+  a[/"de25-nano-archive-keyring<br/>from Task P"/] -.-> m
   f[/"de25-nano-hps-image-base,<br/>de25-nano-core-base<br/>from Task P"/] -.-> m
   m --> img[/"de25-nano.img"/]
 ```
@@ -36,7 +37,11 @@ Partition 1: FAT, 64 MB, mounted at `/boot/firmware`.
 Partition 2: ext4, the rest of the card, mounted at `/`.
 
 - Debian 13
-- the kernel package from Task K, and `/boot/extlinux/extlinux.conf`, the boot menu
+- the kernel package from Task K, marked as installed automatically, with
+  `linux-image-de25-nano`, which depends on it, and `/boot/extlinux/extlinux.conf`, the
+  boot menu
+- `de25-nano-archive-keyring`: the APT source for this project's archive and its key, so
+  that `apt` brings the packages up to date
 - the packages from Task P: `de25-nano-fpga-tools`, `de25-nano-u-boot` (in
   `/usr/lib/de25-nano/u-boot/`), `de25-nano-hps-image-base` (in
   `/usr/lib/de25-nano/hps-image/base/`) and `de25-nano-core-base` (in
@@ -91,8 +96,11 @@ password is `debian` and has to be changed at the first login. The network uses 
 ## What it needs first
 
 - Task K: `out/kernel/linux-image-*_arm64.deb`.
-- Task P: `out/packages/de25-nano-fpga-tools_*.deb` and `de25-nano-u-boot_*.deb` (which
-  needs Task B), and for the complete image `de25-nano-hps-image-base_*.deb` and
+- Task P: `out/packages/de25-nano-fpga-tools_*.deb`, `de25-nano-u-boot_*.deb` (which
+  needs Task B) and `linux-image-de25-nano_*.deb` (which needs Task K);
+  `de25-nano-archive-keyring_*.deb` if Task P made it (without it the image has no APT
+  source for this project, and `packages/release.sh` makes no release of it); and for the
+  complete image `de25-nano-hps-image-base_*.deb` and
   `de25-nano-core-base_*.deb`, which need Task F.
 
 ## Tools to download
@@ -154,8 +162,10 @@ one.
 
 ## Changing the card later
 
-A running board is updated with packages, not with a new image. Copy newer `.deb` files to
-the board and install them:
+A running board is updated with packages, not with a new image: from the APT archive,
+`sudo apt update` and `sudo apt full-upgrade`
+([packages/README.md](../packages/README.md), "The APT archive"), or with newer `.deb` files
+copied to the board:
 
 ```
 sudo apt install ./linux-image-*.deb ./de25-nano-*.deb

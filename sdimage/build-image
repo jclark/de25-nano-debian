@@ -12,6 +12,10 @@
 #                    de25-fpga, and the fan and HDMI scripts (Task P)
 #   de25-nano-u-boot_<version>_arm64.deb
 #                    u-boot.itb and boot.scr (Task P), which also go on the FAT partition
+#   linux-image-de25-nano_<version>_arm64.deb
+#                    depends on the kernel package above (Task P)
+#   de25-nano-archive-keyring_<version>_all.deb
+#                    optional (Task P): the key and source of this project's APT archive
 #   de25-nano-hps-image-<name>_<version>_arm64.deb  optional, both or neither (Task P): the
 #   de25-nano-core-<name>_<version>_arm64.deb         HPS image for the flash and one or more
 #                      core packages. They are installed and not put into effect: that is

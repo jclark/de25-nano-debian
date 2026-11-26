@@ -26,7 +26,17 @@ tools=$(ls "$top"/out/packages/de25-nano-fpga-tools_*.deb 2>/dev/null | head -n 
 [ -n "$tools" ] || fail "no de25-nano-fpga-tools package in $top/out/packages: build Task P (packages/build.sh) first"
 uboot=$(ls "$top"/out/packages/de25-nano-u-boot_*.deb 2>/dev/null | head -n 1)
 [ -n "$uboot" ] || fail "no de25-nano-u-boot package in $top/out/packages: build Task P (packages/build.sh) first"
-cp "$deb" "$tools" "$uboot" "$in/"
+kmeta=$(ls "$top"/out/packages/linux-image-de25-nano_*_arm64.deb 2>/dev/null | head -n 1)
+[ -n "$kmeta" ] || fail "no linux-image-de25-nano package in $top/out/packages: build Task P (packages/build.sh) first"
+cp "$deb" "$tools" "$uboot" "$kmeta" "$in/"
+# The APT archive's key and source: made only once the key is in the repository
+# (packages/README.md); packages/release.sh will not make a release without it.
+keyring=$(ls "$top"/out/packages/de25-nano-archive-keyring_*_all.deb 2>/dev/null | head -n 1)
+if [ -n "$keyring" ]; then
+    cp "$keyring" "$in/"
+else
+    echo "sdimage/build.sh: no de25-nano-archive-keyring package in out/packages: the image has no APT source for this project"
+fi
 name=de25-nano.img
 hps=$(ls "$top"/out/packages/de25-nano-hps-image-*.deb 2>/dev/null | head -n 1)
 core=$(ls "$top"/out/packages/de25-nano-core-base_*.deb 2>/dev/null | head -n 1)

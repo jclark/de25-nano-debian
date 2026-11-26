@@ -75,20 +75,36 @@ The saved flash contents are on the card's `FIRMWARE` drive as a file named
 
 ## Updating
 
-A newer release does not need a new card. Download its `.deb` files from the
-[releases page](https://github.com/jclark/de25-nano-debian/releases) to the board and
-install them:
+A newer release does not need a new card. The packages of the latest release are in this
+project's APT archive, which the card is set up to use, so the board is brought up to date
+together with Debian's own packages:
 
 ```
-sudo apt install ./*.deb
+sudo apt update
+sudo apt full-upgrade
 sudo reboot
 ```
 
-A new kernel and a new version of the selected core take effect at that reboot. The flash is
-never written by an update. If a release has a new HPS image that needs the flash
-written, the installation says so, and `sudo de25-fpga flash-write` does it when you choose; the
-release notes say when that is the case. Debian's own packages are updated in the usual way,
-with `sudo apt update` and `sudo apt upgrade`.
+`full-upgrade` rather than `upgrade`, because a release sometimes replaces one package by
+another. A new kernel and a new version of the selected core take effect at that reboot.
+`sudo apt autoremove`, after the reboot, removes the old kernels; it keeps the running one. The flash is never written by an update. If a release has a new HPS
+image that needs the flash written, the installation says so, and `sudo de25-fpga
+flash-write` does it when you choose; the release notes say when that is the case.
+
+A card written from release 0.2 or earlier does not know the archive yet. Download
+`de25-nano-archive-keyring_<version>_all.deb` from the
+[releases page](https://github.com/jclark/de25-nano-debian/releases) to the board, then:
+
+```
+sudo apt install ./de25-nano-archive-keyring_*_all.deb
+sudo apt update
+sudo apt install linux-image-de25-nano
+sudo apt full-upgrade
+sudo reboot
+```
+
+Installing a release's `.deb` files by hand still works too: download them from the
+releases page to the board and run `sudo apt install ./*.deb`.
 
 ## Going back
 

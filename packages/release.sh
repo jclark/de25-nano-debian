@@ -5,7 +5,7 @@
 #
 #   de25-nano-<version>.img.xz                the card image
 #   linux-image-..._arm64.deb                 the kernel package
-#   de25-nano-*.deb                           the packages of Task P
+#   de25-nano-*.deb, linux-image-de25-nano_*  the packages of Task P
 #   de25-nano-hps-image-<name>_<v>.hps.jic    the HPS image for Altera's programmer (flash-jtag.md)
 #   config-<release>, Module.symvers-<release>   for building a module for this kernel
 #   SHA256SUMS
@@ -24,6 +24,12 @@ kdeb=$(ls "$top"/out/kernel/linux-image-*_arm64.deb | head -n 1)
 krel=$(dpkg-deb -f "$kdeb" Package | sed 's/^linux-image-//')
 boot=$(cat "$top/fpga/BOOT_NAME")
 . "$top/packages/VERSIONS"
+keyring=$top/out/packages/de25-nano-archive-keyring_${KEYRING_VERSION}_all.deb
+[ -f "$keyring" ] || fail "no $keyring: the archive's key is not in packages/archive-keyring/"
+kmeta=$(ls "$top"/out/packages/linux-image-de25-nano_*_arm64.deb 2>/dev/null | head -n 1)
+[ -n "$kmeta" ] || fail "no linux-image-de25-nano package in out/packages"
+dpkg-deb -f "$kmeta" Depends | grep -q "^$(dpkg-deb -f "$kdeb" Package) (= " ||
+    fail "$kmeta does not depend on the kernel package $kdeb"
 out=$top/out/release-$version
 mkdir -p "$out"
 for f in "$out"/*; do
@@ -31,7 +37,8 @@ for f in "$out"/*; do
 done
 xz -T0 -9 -c "$img" > "$out/de25-nano-$version.img.xz"
 # The packages of this release, by name: nothing else that happens to be in out/packages.
-cp "$kdeb" "$top/out/packages/de25-nano-fpga-tools_${TOOLS_VERSION}_all.deb" \
+# The workflow .github/workflows/apt-archive.yml makes the APT archive from them.
+cp "$kdeb" "$kmeta" "$keyring" "$top/out/packages/de25-nano-fpga-tools_${TOOLS_VERSION}_all.deb" \
     "$top/out/packages/de25-nano-u-boot_${UBOOT_VERSION}_arm64.deb" \
     "$top/out/packages/de25-nano-hps-image-${boot}_${HPS_IMAGE_VERSION}_arm64.deb" \
     "$top/out/packages/de25-nano-core-base_${CORE_BASE_VERSION}_arm64.deb" "$out/"

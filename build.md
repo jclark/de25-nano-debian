@@ -86,7 +86,7 @@ flowchart LR
   kpkg[/"kernel package"/]
   rbf[/"core image and overlay<br/>fpga.rbf, fpga.dtbo"/]
   rpd[/"HPS image<br/>hps.rpd"/]
-  tools[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot"/]
+  tools[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot,<br/>linux-image-de25-nano,<br/>de25-nano-archive-keyring"/]
   bpkg[/"de25-nano-hps-image-base"/]
   cpkg[/"de25-nano-core-base"/]
   img[/"de25-nano.img"/]
@@ -97,6 +97,7 @@ flowchart LR
   P1 --> itb --> P5
   P1 --> spl -.-> P3
   P2 --> kpkg --> P4
+  kpkg --> P5
   P3 -.-> rbf -.-> P5
   P3 -.-> rpd -.-> P5
   P5 --> tools --> P4
@@ -111,7 +112,7 @@ flowchart LR
 | B | U-Boot, with TF-A | `u-boot.itb` for the card; the SPL for the HPS image | nothing | Docker | [u-boot/README.md](u-boot/README.md) |
 | K | Kernel | the kernel as a Debian package: kernel, modules and device trees | nothing | Docker | [kernel/README.md](kernel/README.md) |
 | F | FPGA design | the core image `fpga.rbf`, its overlay `fpga.dtbo`, and the HPS image for the flash | the SPL from Task B, for its last step | Quartus Pro 26.3 | [fpga/README.md](fpga/README.md) |
-| P | Packages | `de25-nano-fpga-tools`, `de25-nano-u-boot`, `de25-nano-hps-image-base`, `de25-nano-core-base` | Task B for the second, Task F for the last two | Docker | [packages/README.md](packages/README.md) |
+| P | Packages | `de25-nano-fpga-tools`, `de25-nano-u-boot`, `de25-nano-archive-keyring`, `linux-image-de25-nano`, `de25-nano-hps-image-base`, `de25-nano-core-base` | Task B for the second, Task K for the fourth, Task F for the last two | Docker | [packages/README.md](packages/README.md) |
 | I | SD card image | the card image, one for both stages | Tasks K and P | Docker, qemu-user | [sdimage/README.md](sdimage/README.md) |
 
 The results are `out/sdimage/de25-nano.img`, and the packages in `out/kernel/` and
@@ -145,7 +146,7 @@ and keeps its output in `work/logs/`.
 | `make u-boot`, `make kernel`, `make fpga`, `make packages`, `make image` | One task, and whatever it needs that is out of date |
 | `make test` | The image, and [the test in QEMU](sdimage/README.md#testing-the-image-without-a-board), which checks it from the kernel upwards. What comes before the kernel, and the board's own hardware, can only be tested on a board. |
 | `make example` | The example design built on the base |
-| `make release VERSION=v0.2` | The files of a release, in `out/release-v0.2/` |
+| `make release VERSION=v0.2` | The files of a release, in `out/release-v0.2/`. Publishing the release on GitHub updates the APT archive from them ([packages/README.md](packages/README.md), "The APT archive"). |
 | `make NOFPGA=1` | Without Task F |
 
 Two things that a task is made from are outside the repository, and the Makefile looks
@@ -166,8 +167,8 @@ packages/build.sh   # Task P, seconds
 sdimage/build.sh    # Task I, five to ten minutes
 ```
 
-For stage 1 alone, Task F can be left out. Task P then makes only `de25-nano-fpga-tools`
-and `de25-nano-u-boot`, and Task I makes `de25-nano-nofpga.img`, the same image without the
+For stage 1 alone, Task F can be left out. Task P then makes all but
+`de25-nano-hps-image-base` and `de25-nano-core-base`, and Task I makes `de25-nano-nofpga.img`, the same image without the
 HPS image and the core.
 
 Each script fetches the sources it needs into `work/` and leaves its results in `out/`. Both

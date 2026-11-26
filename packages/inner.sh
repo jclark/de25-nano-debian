@@ -6,6 +6,8 @@
 #   inner.sh u-boot    VERSION ITB OUTDIR
 #   inner.sh hps-image NAME VERSION RPD OUTDIR
 #   inner.sh core      NAME HPS-IMAGE VERSION INDIR OUTDIR   INDIR holds fpga.rbf and fpga.dtbo
+#   inner.sh keyring   VERSION KEY OUTDIR                    KEY is the archive's public key
+#   inner.sh kernel    KERNEL-DEB OUTDIR                     the package that names the kernel
 set -eu
 umask 022       # the modes in the packages do not depend on who builds them
 here=$(cd "$(dirname "$0")" && pwd)
@@ -197,6 +199,45 @@ EOF
     } | control "de25-nano-core-$name" "$version" arm64 "de25-nano-hps-image-$boot, de25-nano-fpga-tools (>= 0.3)" \
         "DE25-Nano: FPGA core image ($name)"
     finish "de25-nano-core-$name" "$version" arm64 "$out"
+    ;;
+keyring)
+    version=$1; key=$2; out=$3
+    install -d "$stage/usr/share/keyrings" "$stage/etc/apt/sources.list.d"
+    install -m 644 "$key" "$stage/usr/share/keyrings/de25-nano-archive-keyring.asc"
+    install -m 644 "$here/archive-keyring/de25-nano.sources" "$stage/etc/apt/sources.list.d/de25-nano.sources"
+    echo /etc/apt/sources.list.d/de25-nano.sources > "$stage/DEBIAN/conffiles"
+    copyright de25-nano-archive-keyring < "$here/../LICENSE"
+    control de25-nano-archive-keyring "$version" all "" \
+        "DE25-Nano: the key and the address of this project's APT archive" <<EOF
+The public key that signs the APT archive of $home,
+and the APT source for it, /etc/apt/sources.list.d/de25-nano.sources. With this package
+installed, "apt update" and "apt upgrade" bring this project's packages up to date
+together with Debian's.
+EOF
+    finish de25-nano-archive-keyring "$version" all "$out"
+    ;;
+kernel)
+    kdeb=$1; out=$2
+    kpkg=$(dpkg-deb -f "$kdeb" Package); kver=$(dpkg-deb -f "$kdeb" Version)
+    # The kernel's release, 7.4.0-rc4-de25-nano-20261126-g3101b7ce0525, gives the version,
+    # 7.4.0~rc4+20261126.17: the kernel's version, the date of its source's last commit, and
+    # the number of the build (the end of the kernel package's version), so that a newer
+    # kernel gives a higher version. The kernel package itself has a new name each time.
+    krel=${kpkg#linux-image-}
+    case $krel in
+    *-de25-nano-[0-9]*) ;;
+    *) echo "inner.sh: $kpkg is not a kernel package of kernel/build.sh" >&2; exit 1 ;;
+    esac
+    rest=${krel#*-de25-nano-}
+    version=$(echo "${krel%%-de25-nano-*}" | tr - '~')+${rest%%-*}.${kver##*-}
+    copyright linux-image-de25-nano < "$here/../LICENSE"
+    control linux-image-de25-nano "$version" arm64 "$kpkg (= $kver)" \
+        "DE25-Nano: the newest kernel built for the board" <<EOF
+Depends on the newest kernel package built by $home,
+so that upgrading this package installs it. A kernel installed that way can be removed
+by "apt autoremove" once a newer one is installed; apt keeps the running kernel.
+EOF
+    finish linux-image-de25-nano "$version" arm64 "$out"
     ;;
 *)
     echo "inner.sh: unknown kind $kind" >&2; exit 2

@@ -47,7 +47,8 @@ supervision.
   selected to load at boot.
 - **Packages:** the boot chain (the HPS image, U-Boot and its script), the core image, and
   the command that manages them, `de25-fpga`, are Debian packages, as the
-  kernel is.
+  kernel is. An APT archive on GitHub Pages has those of the latest release, so a board
+  is kept up to date with `apt`.
 
 The sources and their exact versions are in [build.md](build.md) and the pages it links to.
 
@@ -59,8 +60,6 @@ The sources and their exact versions are in [build.md](build.md) and the pages i
   the address belongs to the card, not the board.
 - U-Boot and TF-A are Terasic's and not mainline. The SPL in a board's factory flash was
   built from the same source, which is why this U-Boot works on a factory board.
-- There is no package repository yet: updates are `.deb` files from the releases page,
-  installed by hand.
 
 ## Licence
 

@@ -96,5 +96,8 @@ Say what you built, what you checked and how, and what you could not check.
   not change them without saying so; `fpga/example` must keep building.
 - The frame buffer's address and size are written in one place, `fpga/src/hdmi_scanout.sv`.
   The device tree overlay takes them from there; do not write them anywhere else.
+- The APT archive's signing key is never in this repository, and never handled here: only
+  its public key is, `packages/archive-keyring/de25-nano-archive.asc`.
 - Pushing, creating repositories, and anything else that others can see: only when the
-  person has said yes to that action.
+  person has said yes to that action. Publishing a release also updates the APT archive,
+  from which boards upgrade (`packages/README.md`, "The APT archive").

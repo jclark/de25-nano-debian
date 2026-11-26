@@ -19,9 +19,15 @@ run "ssh accepts keys only" grep -q 'PasswordAuthentication no' /etc/ssh/sshd_co
 run "dpkg has nothing half installed" sh -c '[ -z "$(dpkg --audit)" ]'
 # An image made without Task F has no HPS image and no core.
 if [ -d $lib/core/base ]; then full=yes; pkgs="de25-nano-hps-image-base de25-nano-core-base"; else full=no; pkgs=; fi
-for p in de25-nano-fpga-tools de25-nano-u-boot $pkgs "linux-image-$KREL"; do
+for p in de25-nano-fpga-tools de25-nano-u-boot $pkgs "linux-image-$KREL" linux-image-de25-nano; do
     has "package $p is installed" '^ii' dpkg-query -W -f='${db:Status-Abbrev}\n' "$p"
 done
+has "the kernel is marked as installed automatically" "^linux-image-$KREL\$" apt-mark showauto
+# An image built before the archive's key was in the repository has no APT source for it.
+if [ -f /usr/share/keyrings/de25-nano-archive-keyring.asc ]; then
+    has "apt has the project's archive as a source" 'jclark.github.io/de25-nano-debian/dists/trixie/InRelease' \
+        sudo apt-get update --print-uris
+fi
 run "the man page is there" man -w de25-fpga
 has "de25-hdmi-init.service is enabled" 'enabled' systemctl is-enabled de25-hdmi-init.service
 has "and was skipped: no core has enabled its I2C controller" 'ConditionResult=no' systemctl show -p ConditionResult de25-hdmi-init.service

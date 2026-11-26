@@ -10,8 +10,11 @@ set -eu
 : "${IMAGE_MB:=1024}" "${FAT_MB:=64}" "${DISK_ID:=0xde250001}" "${MAC:=}"
 : "${OWNER:=0:0}"
 
-DEB=$(ls /in/linux-image-*_arm64.deb 2>/dev/null | head -1)
+DEB=$(ls /in/linux-image-*_arm64.deb 2>/dev/null | grep -v '^/in/linux-image-de25-nano_' | head -1)
 [ -n "$DEB" ] || { echo "no linux-image-*_arm64.deb in the input directory" >&2; exit 1; }
+KMETA=$(ls /in/linux-image-de25-nano_*_arm64.deb 2>/dev/null | head -1)
+[ -n "$KMETA" ] || { echo "no linux-image-de25-nano_*_arm64.deb in the input directory" >&2; exit 1; }
+KEYRING=$(ls /in/de25-nano-archive-keyring_*_all.deb 2>/dev/null | head -1)
 KREL=$(dpkg-deb -f "$DEB" Package | sed 's/^linux-image-//')
 DTB=altera/socfpga_agilex5_de25_nano.dtb    # under the package's device tree directory; fdtfile in boot.cmd
 TOOLS=$(ls /in/de25-nano-fpga-tools_*.deb 2>/dev/null | head -1)
@@ -69,14 +72,19 @@ cat "$menu"
 # de25-nano-u-boot: u-boot.itb and boot.scr, which step 5 also puts on the FAT partition.
 # de25-nano-hps-image-<name>: the HPS image for the flash.
 # de25-nano-core-<name>: a core image and its overlay.
+# linux-image-de25-nano: depends on the kernel installed in step 3, which is then marked as
+# installed automatically, so that "apt autoremove" can take it away once a newer kernel
+# has come from the APT archive.
+# de25-nano-archive-keyring: the APT archive's key and source, when the build has it.
 # Their files stay in /usr/lib/de25-nano, out of the way of the boot, until "de25-fpga
 # select" is run on the board. (Their maintainer scripts do nothing here:
 # /boot/firmware is not mounted.)
 mkdir -p "$root/tmp/debs"
-cp "$TOOLS" "$UBOOT" "$root/tmp/debs/"
+cp "$TOOLS" "$UBOOT" "$KMETA" $KEYRING "$root/tmp/debs/"
 if [ "$FABRIC" = yes ]; then cp "$HPS" $CORES "$root/tmp/debs/"; fi
 chroot "$root" sh -c 'dpkg -i /tmp/debs/*.deb'
 rm -rf "$root/tmp/debs"
+chroot "$root" apt-mark auto "linux-image-$KREL" >/dev/null
 chroot "$root" systemctl is-enabled de25-hdmi-init.service >/dev/null || { echo "de25-hdmi-init.service is not enabled" >&2; exit 1; }
 
 # 4. System configuration.

@@ -94,7 +94,7 @@ endif
 # ---- Task P: the packages
 PACKAGES := out/packages/.built
 packages: $(PACKAGES)
-$(PACKAGES): $(call src,packages) fpga/BOOT_NAME LICENSE $(UBOOT) $(FPGA)
+$(PACKAGES): $(call src,packages) fpga/BOOT_NAME LICENSE $(UBOOT) $(KERNEL) $(FPGA)
 	$(call run,P,packages/build.sh)
 	@touch $@
 
