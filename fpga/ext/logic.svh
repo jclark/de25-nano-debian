@@ -1,6 +1,6 @@
 // Hook: the declarations and logic of a derived design, included in the top-level module just
 // before the system (baseline_top) is instantiated. A derived design replaces this file with
-// its own, which must drive the three signals below.
+// its own, which must drive the four signals below.
 //
 // The file is read with `default_nettype none`: declare every wire, here, including those the
 // derived design's ext/connections.svh uses. It may use the top level's ports and these signals:
@@ -14,3 +14,7 @@ assign fpga2hps_interrupts = '0;
 // The timestamp hubs' counter input: a running clock and a count of zero.
 assign hub_cnt_clk = sys_clk_100;
 assign hub_cnt     = 64'd0;
+
+// The PTP reference clock input from the FPGA: a running clock. No MAC counts it unless the
+// core's overlay sets altr,f2h_ptp_ref_clk on its node.
+assign emac_ptp_ref_clk = sys_clk_100;

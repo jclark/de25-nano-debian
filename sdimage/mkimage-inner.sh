@@ -13,7 +13,7 @@ set -eu
 DEB=$(ls /in/linux-image-*_arm64.deb 2>/dev/null | head -1)
 [ -n "$DEB" ] || { echo "no linux-image-*_arm64.deb in the input directory" >&2; exit 1; }
 KREL=$(dpkg-deb -f "$DEB" Package | sed 's/^linux-image-//')
-DTB=intel/socfpga_agilex5_de25_nano.dtb    # under the package's device tree directory; fdtfile in boot.cmd
+DTB=altera/socfpga_agilex5_de25_nano.dtb    # under the package's device tree directory; fdtfile in boot.cmd
 TOOLS=$(ls /in/de25-nano-fpga-tools_*.deb 2>/dev/null | head -1)
 [ -n "$TOOLS" ] || { echo "no de25-nano-fpga-tools_*.deb in the input directory" >&2; exit 1; }
 UBOOT=$(ls /in/de25-nano-u-boot_*.deb 2>/dev/null | head -1)

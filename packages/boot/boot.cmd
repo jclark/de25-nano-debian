@@ -12,7 +12,7 @@
 
 # The device tree: the boot menu's "fdtdir" line names the kernel package's device tree
 # directory, and U-Boot loads this file from it.
-setenv fdtfile intel/socfpga_agilex5_de25_nano.dtb
+setenv fdtfile altera/socfpga_agilex5_de25_nano.dtb
 
 # Overlays named on the boot menu's "fdtoverlays" line are applied only if this variable, the
 # address they are loaded to, is set. It is set below, when the core image has loaded.

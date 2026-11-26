@@ -21,7 +21,7 @@ What the package installs:
 |---|---|
 | `/boot/vmlinuz-<release>` | The kernel, gzip-compressed, as is usual for arm64 |
 | `/lib/modules/<release>/` | The modules |
-| `/usr/lib/linux-image-<release>/intel/socfpga_agilex5_de25_nano.dtb` | The board's device tree, with the kernel's other arm64 device trees beside it |
+| `/usr/lib/linux-image-<release>/altera/socfpga_agilex5_de25_nano.dtb` | The board's device tree, with the kernel's other arm64 device trees beside it |
 
 The device tree describes the board as it leaves the factory: what is wired to the SoC's own
 pins. It has nothing that needs a core image in the FPGA; that is in the overlay built by

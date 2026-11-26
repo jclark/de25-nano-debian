@@ -6,3 +6,6 @@ CONFIG_SENSORS_ALTERA_SOCFPGA_HWMON=y
 CONFIG_DW_AXI_DMAC=m
 # Framebuffer set up by U-Boot (simple-framebuffer node), for HDMI through the ADV7513
 CONFIG_FB_SIMPLE=y
+# Device tree overlays from user space (/sys/kernel/config/device-tree/overlays), for loading
+# a core image from Linux through the FPGA region; carried by de25-nano-mainline/v7.4
+CONFIG_OF_CONFIGFS=y

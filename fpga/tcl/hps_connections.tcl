@@ -7,6 +7,7 @@
 #   EMAC1, with nothing attached: routing it to the FPGA is what makes the SoC offer the
 #   timestamp hubs' counter input from the FPGA (emac_timestamp_clk, emac_timestamp_data).
 #   The base core ties both off; a derived design may drive the counter input.
+#   The PTP reference clock input from the FPGA (emac_ptp_clk), for all three EMACs.
 # Run: qsys-script --quartus-project=top.qpf --system-file=hps_subsys.qsys --script=hps_connections.tcl
 package require qsys
 load_component u_agilex_hps
@@ -25,9 +26,14 @@ set_component_parameter_value SPIM1_PinMuxing FPGA
 set_component_parameter_value SPIM1_Mode Single_slave_selects
 set_component_parameter_value EMAC1_PinMuxing FPGA
 set_component_parameter_value EMAC1_Mode RGMII_with_MDIO
-# Routing an EMAC to the FPGA turns on the PTP reference clock input from the FPGA, which is
-# one selection for all the EMACs. Keep the internal PTP clock: EMAC0's PHC stays as it was.
-set_component_parameter_value FPGA_EMAC_PTP_clk_en false
+# The PTP reference clock input from the FPGA, one input for all the EMACs, offered only
+# because an EMAC is routed to the FPGA. It only makes the input available: each MAC still
+# counts its internal PTP clock unless Linux selects the FPGA's (dwmac-socfpga sets the
+# select bit in the system manager when the MAC's device tree node has altr,f2h_ptp_ref_clk;
+# EMAC0 is RGMII, which does not force it). The base core gives the input the system clock
+# and its overlay does not set the property, so EMAC0's PHC stays as it was; a derived
+# design can clock the PHC from the FPGA, from a 10 MHz reference on a header pin, say.
+set_component_parameter_value FPGA_EMAC_PTP_clk_en true
 save_component
 reload_component_footprint u_agilex_hps
 foreach i [get_instance_interfaces u_agilex_hps] { puts "IF $i" }

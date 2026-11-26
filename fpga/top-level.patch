@@ -65,7 +65,7 @@
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +197,25 @@
+@@ -157,6 +197,29 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -74,6 +74,10 @@
 +    // gives it the system clock and a count of zero.
 +    wire         hub_cnt_clk;
 +    wire [63:0]  hub_cnt;
++    // The PTP reference clock input from the FPGA (emac_ptp_clk). Driven in ext/logic.svh:
++    // the base gives it the system clock. A MAC counts it only if its device tree node has
++    // altr,f2h_ptp_ref_clk, which the base overlay does not set.
++    wire         emac_ptp_ref_clk;
 +    wire         emac1_mdo, emac1_mdoe;
 +    wire         hdmi_pix_clk, hdmi_pll_locked;
 +    wire         hdmi_dbg_bad;
@@ -84,14 +88,14 @@
 +
 +    // Hook: the declarations and logic of a derived design. It comes before the system below
 +    // so that the hook among its connections can use what is declared here. The file must
-+    // drive fpga2hps_interrupts, hub_cnt_clk and hub_cnt; the base's file ties them off and
-+    // does nothing else.
++    // drive fpga2hps_interrupts, hub_cnt_clk, hub_cnt and emac_ptp_ref_clk; the base's file
++    // ties them off and does nothing else.
 +`include "ext/logic.svh"
 +
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -237,7 +296,155 @@
+@@ -237,7 +300,157 @@
          //
          // NiosV subsys PIO
          .niosv_pio_in_export                  (niosv_pio_in),
@@ -155,6 +159,8 @@
 +        // The timestamp hubs' counter input (see hub_cnt above)
 +        .emac_timestamp_clk_clk               (hub_cnt_clk),
 +        .emac_timestamp_data_data_in          (hub_cnt),
++        // The PTP reference clock input (see emac_ptp_ref_clk above)
++        .emac_ptp_clk_clk                     (emac_ptp_ref_clk),
 +        // EMAC1: routed to the FPGA only so that the SoC offers the hubs' counter input; no
 +        // PHY. The SoC's manual wants its receive and transmit clocks running before it
 +        // leaves reset: it gets the system clock. Its MDIO is looped back (idle high), so

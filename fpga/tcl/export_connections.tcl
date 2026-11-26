@@ -23,6 +23,7 @@ foreach {name type dir} {
     emac1_mdio           conduit end
     emac_timestamp_clk   clock   sink
     emac_timestamp_data  conduit end
+    emac_ptp_clk         clock   sink
 } {
     if {[lsearch -exact $have $name] < 0} { puts "MISSING $name on $inst"; exit 1 }
     add_interface $name $type $dir

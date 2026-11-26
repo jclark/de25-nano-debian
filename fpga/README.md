@@ -132,6 +132,12 @@ means a decision:
   also choose a new name in `BOOT_NAME`. The new HPS image package then installs beside the old
   one, and cores built for the old one are not offered the new HPS image.
 
+What decides it is the *HPS IO hash*, which the chip compares between a core image and the
+HPS image in the flash (`quartus_pfg -i` prints it; `de25-fpga` and `boot.scr` read it, see
+[how-it-works.md](../how-it-works.md)). Compare the new HPS image's with the old one's: the
+same hash means the old cores load on it. Turning on `FPGA_EMAC_PTP_clk_en` (HPS image 0.3)
+left it unchanged (df9589f2...), so 0.3 kept the name `base`.
+
 ### Building on this design
 
 Another design can be built on this one without changing anything here, from a directory
@@ -161,9 +167,23 @@ places, and a derived design's files take the place of the base's.
   them ends with a comma. The base's are empty.
 - `logic.svh` is included just before the SoC system is instantiated, so that
   `connections.svh` can use what it declares. Implicit wires are switched off: declare
-  everything. It must drive three signals, which the base's file ties off:
+  everything. It must drive four signals, which the base's file ties off:
   `fpga2hps_interrupts[31:0]`, the FPGA-to-SoC interrupt lines (GIC SPI 49 + bit, level);
-  and `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input.
+  `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input; and
+  `emac_ptp_ref_clk`, the PTP reference clock input from the FPGA (the base gives it the
+  system clock).
+- **Clocking the Ethernet PHC from the FPGA.** The SoC settings offer the MACs a PTP
+  reference clock from the FPGA (`FPGA_EMAC_PTP_clk_en`, since HPS image 0.3), but a MAC
+  counts it only when its device tree node has `altr,f2h_ptp_ref_clk`: Linux's
+  `dwmac-socfpga` driver sets the select bit in the system manager then, and clears it
+  otherwise (ptp0 is RGMII, which does not force it). So a derived design that wants ptp0 on
+  its own clock drives `emac_ptp_ref_clk` with it and adds the property to `&gmac0` in its
+  overlay; the base core does neither. The clock's rate: the SoC settings record ptp0's
+  internal clock as 400 MHz (`Periph_emac_ptp_freq_override`), and the kernel takes the rate
+  of `ptp_ref` from the clock manager, so a 400 MHz clock from the FPGA needs no rate change
+  (not checked on a running board). If the clock stops while Linux runs, ptp0 stops with it.
+  Header pins 1 and 3 of each header are the only ones that can feed a fabric PLL
+  (`PLLREFCLK1` of their banks).
 - It may use the top level's ports, and `sys_clk_100` and `sys_clk_100_reset_n`, the
   100 MHz system clock and its reset.
 

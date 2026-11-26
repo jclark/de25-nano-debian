@@ -39,7 +39,7 @@ Altera configures this chip in two phases, in what it calls HPS boot first mode:
 | File | What it is |
 |---|---|
 | `/boot/vmlinuz-<release>` | The kernel, gzip-compressed, from the kernel package |
-| `/usr/lib/linux-image-<release>/intel/socfpga_agilex5_de25_nano.dtb` | The kernel's device tree for the board, from the kernel package |
+| `/usr/lib/linux-image-<release>/altera/socfpga_agilex5_de25_nano.dtb` | The kernel's device tree for the board, from the kernel package |
 | `/boot/extlinux/extlinux.conf` | The boot menu, written by Debian's `u-boot-update` from `/etc/default/u-boot` |
 | `/usr/lib/de25-nano/u-boot/` | The package `de25-nano-u-boot`: `u-boot.itb` and `boot.scr`, which installing or upgrading it copies to partition 1. The boot does not look here. |
 | `/usr/lib/de25-nano/hps-image/base/` | The package `de25-nano-hps-image-base`: `hps.rpd`, the HPS image for the flash. The boot does not look here. |
