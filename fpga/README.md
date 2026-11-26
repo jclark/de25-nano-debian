@@ -27,9 +27,9 @@ In `out/fpga/base/`:
 |---|---|---|---|
 | `fpga.rbf` | The core image (phase 2): the logic in the FPGA, and its pins | Package `de25-nano-core-base`, by Task P. `de25-fpga select base` copies it to the FAT partition, and U-Boot then loads it at every boot. | the logic changes |
 | `fpga.dtbo` | The device tree overlay: what Linux must be told when the core is loaded. It also carries the core's name. | The same package. `de25-fpga select base` copies it to `/boot/dtbo/`. Goes with `fpga.rbf`: both or neither. | the core's interface to Linux changes |
-| `hps.rpd` | The HPS image (phase 1): the SoC's settings (its pins and memory, and which of its peripherals are routed to the FPGA) and the SPL. Raw bytes as the flash holds them (Altera's Raw Programming Data), from the start of the flash to the end of the data. | Package `de25-nano-boot-base`, by Task P. `de25-fpga select` has it written to the board's QSPI flash ([install.md](../install.md)). | the SoC's settings, the SPL or the Quartus version change; a few bytes also differ after any recompile, which does not matter (see below) |
+| `hps.rpd` | The HPS image (phase 1): the SoC's settings (its pins and memory, and which of its peripherals are routed to the FPGA) and the SPL. Raw bytes as the flash holds them (Altera's Raw Programming Data), from the start of the flash to the end of the data. | Package `de25-nano-hps-image-base`, by Task P. `de25-fpga select` has it written to the board's QSPI flash ([install.md](../install.md)). | the SoC's settings, the SPL or the Quartus version change; a few bytes also differ after any recompile, which does not matter (see below) |
 | `hps.jic` | The same flash contents in the form Altera's programmer takes | Only for writing the flash over JTAG ([flash-jtag.md](../flash-jtag.md)) | with `hps.rpd` |
-| `boot-name` | `base`: the name of the SoC settings, and so of the boot package | Read by Task P | |
+| `boot-name` | `base`: the name of the SoC settings, and so of the HPS image | Read by Task P | |
 
 A core image loads only on an HPS image with the same SoC settings, made with the same
 Quartus version. It need not be from the same compile: a design recompiled with the settings
@@ -118,8 +118,8 @@ files (`.qsys`, `.ip`), which are machine-written and not meant to be edited by 
 The SoC settings decide which core images load on which HPS image, and changing them means
 that every board has to have its flash written again. So they have a name, in `BOOT_NAME`,
 and a record, `hps-settings.txt`: the settings of the SoC component as Platform Designer
-reports them, and the Quartus version. The name is the name of the boot package,
-`de25-nano-boot-base`, and every core package depends on the boot package it was built for.
+reports them, and the Quartus version. The name is in the name of the HPS image package,
+`de25-nano-hps-image-base`, and every core package depends on the HPS image it was built for.
 
 `apply.sh` compares the design's settings with the record and fails when they differ. For a
 derived design that means it changed the SoC settings, which it must not. For the base it
@@ -127,9 +127,9 @@ means a decision:
 
 - if core images built before the change still load on an HPS image built after it, and
   the other way round, replace `hps-settings.txt` with the `hps-settings.txt` that the
-  failed run left in the design's directory, and raise `BOOT_VERSION` in `packages/VERSIONS`;
+  failed run left in the design's directory, and raise `HPS_IMAGE_VERSION` in `packages/VERSIONS`;
 - if not, which is the case whenever a peripheral's routing or the Quartus version changes,
-  also choose a new name in `BOOT_NAME`. The new boot package then installs beside the old
+  also choose a new name in `BOOT_NAME`. The new HPS image package then installs beside the old
   one, and cores built for the old one are not offered the new HPS image.
 
 ### Building on this design

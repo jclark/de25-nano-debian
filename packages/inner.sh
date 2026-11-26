@@ -2,9 +2,10 @@
 # Runs inside the packaging container (packages/build.sh, packages/mkdeb-core). Makes one
 # binary package with dpkg-deb from files that are already built; there is nothing to compile.
 #
-#   inner.sh tools VERSION OUTDIR
-#   inner.sh boot  NAME VERSION ITB RPD OUTDIR
-#   inner.sh core  NAME BOOT VERSION INDIR OUTDIR     INDIR holds fpga.rbf and fpga.dtbo
+#   inner.sh tools     VERSION OUTDIR
+#   inner.sh u-boot    VERSION ITB OUTDIR
+#   inner.sh hps-image NAME VERSION RPD OUTDIR
+#   inner.sh core      NAME HPS-IMAGE VERSION INDIR OUTDIR   INDIR holds fpga.rbf and fpga.dtbo
 set -eu
 umask 022       # the modes in the packages do not depend on who builds them
 here=$(cd "$(dirname "$0")" && pwd)
@@ -14,6 +15,7 @@ stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 chmod 755 "$stage"; mkdir -p "$stage/DEBIAN"
 
 control() {   # control PACKAGE VERSION ARCH DEPENDS SYNOPSIS; the long description on stdin
+    # EXTRA_FIELDS, in the environment: more lines for the control file (Provides, ...)
     {
         echo "Package: $1"
         echo "Version: $2"
@@ -21,6 +23,7 @@ control() {   # control PACKAGE VERSION ARCH DEPENDS SYNOPSIS; the long descript
         echo "Maintainer: $maint"
         echo "Installed-Size: $(du -sk --exclude=DEBIAN "$stage" | cut -f1)"
         [ -z "$4" ] || echo "Depends: $4"
+        [ -z "${EXTRA_FIELDS:-}" ] || printf '%s\n' "$EXTRA_FIELDS"
         echo "Section: admin"
         echo "Priority: optional"
         echo "Homepage: $home"
@@ -79,8 +82,8 @@ EOF
     control de25-nano-fpga-tools "$version" all "u-boot-menu, mtd-utils, i2c-tools, kmod" \
         "DE25-Nano: de25-fpga, for the FPGA's core image and the flash" <<'EOF'
 de25-fpga chooses the core image that U-Boot loads into the FPGA at boot, and has the
-board's flash written with the HPS image that core needs. It keeps U-Boot on the SD
-card in step with the flash.
+board's flash written with the HPS image that core needs. It puts U-Boot on the SD
+card when the U-Boot package is installed or upgraded.
 
 Also here: the udev rule, script and settings that set the fan curve, and the script
 and unit that set up the HDMI transmitter. They do nothing until a core image that
@@ -88,48 +91,79 @@ connects those chips is loaded.
 EOF
     finish de25-nano-fpga-tools "$version" all "$out"
     ;;
-boot)
-    name=$1; version=$2; itb=$3; rpd=$4; out=$5
-    d=$stage/usr/lib/de25-nano/boot/$name
+u-boot)
+    version=$1; itb=$2; out=$3
+    d=$stage/usr/lib/de25-nano/u-boot
     install -d "$d"
     install -m 644 "$itb" "$d/u-boot.itb"
-    install -m 644 "$rpd" "$d/hps.rpd"
     mkimage -A arm64 -T script -C none -n "DE25-Nano boot script" -d "$here/boot/boot.cmd" "$d/boot.scr" >/dev/null
     chmod 644 "$d/boot.scr"
-    copyright "de25-nano-boot-$name" <<EOF
-u-boot.itb holds U-Boot (GPL-2.0-or-later) and TF-A (BSD-3-Clause), built from Terasic's
-sources at the commits named in u-boot/build.sh of $home,
-with the patch and configuration fragment in that directory. hps.rpd holds U-Boot's SPL
-from the same build and the SoC configuration of the FPGA design in fpga/ of that
-repository, which is Altera's reference design (MIT) with the changes there (MIT).
+    copyright de25-nano-u-boot <<EOF
+u-boot.itb holds U-Boot (GPL-2.0-or-later), built from Terasic's source, and TF-A
+(BSD-3-Clause), built from Altera's source, at the commits named in u-boot/build.sh of
+$home, with the patches and configuration fragment in that
+directory (one of the patches is from nixos-fpga, MIT; its notice is in the patch file).
 boot.scr is packages/boot/boot.cmd of that repository (MIT).
 EOF
     script postinst <<'EOF'
-# Renew u-boot.itb and boot.scr on the card, if the flash already holds this HPS image.
-# The flash is never written here.
+# Put u-boot.itb and boot.scr on the card. The flash is never written here.
 if [ "$1" = configure ]; then
-    de25-fpga hook boot || true
+    de25-fpga hook u-boot || true
 fi
 EOF
-    control "de25-nano-boot-$name" "$version" arm64 "de25-nano-fpga-tools (>= 0.2)" \
-        "DE25-Nano: HPS image for the flash, with its U-Boot ($name)" <<EOF
-What a DE25-Nano runs before the kernel, built together: the HPS image for the board's
-flash (the SoC's settings and U-Boot's SPL), and the u-boot.itb and boot.scr that go on
-the SD card's FAT partition.
+    control de25-nano-u-boot "$version" arm64 "de25-nano-fpga-tools (>= 0.3)" \
+        "DE25-Nano: U-Boot and its boot script, for the SD card" <<'EOF'
+U-Boot (with TF-A's BL31 inside u-boot.itb) and the boot script that go on the SD
+card's FAT partition. The SPL in the board's flash loads u-boot.itb; it works whatever
+the flash holds, the factory contents included.
+
+Installing or upgrading this package puts both files on the card, keeping the
+u-boot.itb that was there as u-boot-previous.itb. The flash is never written by
+installing a package.
+EOF
+    finish de25-nano-u-boot "$version" arm64 "$out"
+    ;;
+hps-image)
+    name=$1; version=$2; rpd=$3; out=$4
+    d=$stage/usr/lib/de25-nano/hps-image/$name
+    install -d "$d"
+    install -m 644 "$rpd" "$d/hps.rpd"
+    copyright "de25-nano-hps-image-$name" <<EOF
+hps.rpd holds U-Boot's SPL (GPL-2.0-or-later), built from Terasic's source as named in
+u-boot/build.sh of $home, and the SoC configuration of the
+FPGA design in fpga/ of that repository, which is Altera's reference design (MIT) with
+the changes there (MIT), with Altera's SDM firmware as Quartus puts it in.
+EOF
+    script postinst <<EOF
+# Say so if the board runs a core for this HPS image and the flash holds another build of it.
+# The flash is never written here.
+if [ "\$1" = configure ]; then
+    de25-fpga hook hps-image $name || true
+fi
+EOF
+    # It takes the place of the boot package of the same name from before the split (release
+    # 0.2), which held this HPS image together with u-boot.itb and boot.scr; core packages
+    # built then depend on that name.
+    EXTRA_FIELDS="Provides: de25-nano-boot-$name
+Conflicts: de25-nano-boot-$name
+Replaces: de25-nano-boot-$name" \
+    control "de25-nano-hps-image-$name" "$version" arm64 "de25-nano-fpga-tools (>= 0.3), de25-nano-u-boot" \
+        "DE25-Nano: HPS image for the flash ($name)" <<EOF
+The HPS image for the board's flash, Altera's phase 1 of an HPS-first boot: the SoC's
+settings (its pins and memory, and which of its peripherals are routed to the FPGA) and
+U-Boot's SPL.
 
 Installing this package does not write the flash. "de25-fpga select" does when the
-chosen core needs it, and "de25-fpga flash-write" does; both ask first, and put
-u-boot.itb and boot.scr on the card with it. When the flash already holds this HPS
-image, an upgrade renews the two files on the card by itself.
+chosen core needs it, and "de25-fpga flash-write" does; both ask first.
 
 Core images (packages de25-nano-core-...) built for the SoC settings named "$name"
 load on this HPS image.
 EOF
-    finish "de25-nano-boot-$name" "$version" arm64 "$out"
+    finish "de25-nano-hps-image-$name" "$version" arm64 "$out"
     ;;
 core)
     name=$1; boot=$2; version=$3; in=$4; out=$5
-    case $boot in ''|*[!a-z0-9-]*) echo "inner.sh: \"$boot\" is not the name of a boot package" >&2; exit 1 ;; esac
+    case $boot in ''|*[!a-z0-9-]*) echo "inner.sh: \"$boot\" is not the name of an HPS image" >&2; exit 1 ;; esac
     d=$stage/usr/lib/de25-nano/core/$name
     install -d "$d"
     install -m 644 "$in/fpga.rbf" "$in/fpga.dtbo" "$d/"
@@ -157,10 +191,10 @@ EOF
         cat <<EOF
 A core image for the DE25-Nano's FPGA, with its device tree overlay. U-Boot loads the
 selected core image at boot; "de25-fpga select $name" selects this one. It loads on the
-HPS image of de25-nano-boot-$boot.
+HPS image of de25-nano-hps-image-$boot.
 EOF
         [ -z "${DESCRIPTION:-}" ] || printf '\n%s\n' "$DESCRIPTION"
-    } | control "de25-nano-core-$name" "$version" arm64 "de25-nano-boot-$boot, de25-nano-fpga-tools (>= 0.2)" \
+    } | control "de25-nano-core-$name" "$version" arm64 "de25-nano-hps-image-$boot, de25-nano-fpga-tools (>= 0.3)" \
         "DE25-Nano: FPGA core image ($name)"
     finish "de25-nano-core-$name" "$version" arm64 "$out"
     ;;

@@ -124,7 +124,7 @@ if ! cmp -s hps-settings.txt "$here/hps-settings.txt"; then
     diff "$here/hps-settings.txt" hps-settings.txt | head -n 40 >&2 || true
     fail "the SoC settings or the Quartus version differ from fpga/hps-settings.txt (above:
 < recorded, > this design). A core image built from this would not load on the HPS image of
-de25-nano-boot-$(cat "$here/BOOT_NAME"). In the base, a change of settings is a new HPS image:
+de25-nano-hps-image-$(cat "$here/BOOT_NAME"). In the base, a change of settings is a new HPS image:
 see fpga/README.md, \"The SoC settings\". A derived design must not change them."
 fi
 

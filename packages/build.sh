@@ -3,24 +3,27 @@
 #
 # Usage: packages/build.sh
 # Output, in out/packages/:
-#   de25-nano-fpga-tools_<version>_all.deb     de25-fpga, the fan and HDMI scripts
-#   de25-nano-boot-base_<version>_arm64.deb    the HPS image for the flash, u-boot.itb, boot.scr
-#   de25-nano-core-base_<version>_arm64.deb    the base core image and its overlay
-#   de25-nano-boot-base_<version>.hps.jic      the boot package's HPS image, for writing over JTAG
+#   de25-nano-fpga-tools_<version>_all.deb         de25-fpga, the fan and HDMI scripts
+#   de25-nano-u-boot_<version>_arm64.deb           u-boot.itb and boot.scr, for the SD card
+#   de25-nano-hps-image-base_<version>_arm64.deb   the HPS image for the flash
+#   de25-nano-core-base_<version>_arm64.deb        the base core image and its overlay
+#   de25-nano-hps-image-base_<version>.hps.jic     that HPS image, for writing over JTAG
 # Needs: dpkg-deb and mkimage (Debian and Ubuntu: packages dpkg and u-boot-tools), or else
-#        Docker; out/u-boot/u-boot.itb (Task B) and out/fpga/base (Task F) for the last two.
-#        Without Task F only the first is made.
+#        Docker; out/u-boot/u-boot.itb (Task B) for the second; out/fpga/base (Task F) for
+#        the last three. Without Task F only the first two are made.
 #
-# The versions are in packages/VERSIONS. A boot package that is already in out/packages with
-# the version named there is kept, not made again: a rebuild gives an HPS image that differs
-# in a few bytes, and boards whose flash holds the old one would be told to write it again for
-# nothing. Raise BOOT_VERSION when the SoC settings, U-Boot or the Quartus version change;
-# REBUILD_BOOT=1 makes it again regardless.
+# The versions are in packages/VERSIONS. An HPS image package that is already in out/packages
+# with the version named there is kept, not made again: a rebuild gives an HPS image that
+# differs in a few bytes, and boards whose flash holds the old one would be told to write it
+# again for nothing. Raise HPS_IMAGE_VERSION when the SoC settings, the SPL or the Quartus
+# version change; REBUILD_HPS_IMAGE=1 makes it again regardless. The first time after the
+# boot package was split (release 0.2), the HPS image is taken from the boot package of the
+# same version, de25-nano-boot-<name>_<version>_arm64.deb, if out/packages has it.
 set -eu
 top=$(cd "$(dirname "$0")/.." && pwd)
 out=$top/out/packages
 fail() { echo "packages/build.sh: $*" >&2; exit 1; }
-[ $# -eq 0 ] || { sed -n '2,18p' "$0"; exit 2; }
+[ $# -eq 0 ] || { sed -n '2,21p' "$0"; exit 2; }
 . "$top/packages/VERSIONS"
 boot=$(cat "$top/fpga/BOOT_NAME")
 mkdir -p "$out"
@@ -38,31 +41,38 @@ fi
 rm -f "$out"/de25-nano-fpga-tools_*.deb
 inner tools "$TOOLS_VERSION" "$out"
 
+itb=$top/out/u-boot/u-boot.itb
+[ -f "$itb" ] || fail "no $itb: build Task B first (u-boot/build.sh)"
+rm -f "$out"/de25-nano-u-boot_*.deb
+inner u-boot "$UBOOT_VERSION" "$itb" "$out"
+
 f=$top/out/fpga/base
 if [ -n "${NOFPGA:-}" ] || [ ! -f "$f/hps.rpd" ] || [ ! -f "$f/fpga.rbf" ] || [ ! -f "$f/fpga.dtbo" ]; then
-    echo "packages/build.sh: without Task F (NOFPGA is set, or there is no out/fpga/base): only de25-nano-fpga-tools is made"
+    echo "packages/build.sh: without Task F (NOFPGA is set, or there is no out/fpga/base): the core and HPS image packages are not made"
     ls -l "$out"
     exit 0
 fi
-itb=$top/out/u-boot/u-boot.itb
-[ -f "$itb" ] || fail "no $itb: build Task B first (u-boot/build.sh)"
 
-deb=$out/de25-nano-boot-${boot}_${BOOT_VERSION}_arm64.deb
-if [ -f "$deb" ] && [ -z "${REBUILD_BOOT:-}" ]; then
+deb=$out/de25-nano-hps-image-${boot}_${HPS_IMAGE_VERSION}_arm64.deb
+jic=$out/de25-nano-hps-image-${boot}_$HPS_IMAGE_VERSION.hps.jic
+old=$out/de25-nano-boot-${boot}_${HPS_IMAGE_VERSION}_arm64.deb
+oldjic=$out/de25-nano-boot-${boot}_$HPS_IMAGE_VERSION.hps.jic
+if [ -f "$deb" ] && [ -z "${REBUILD_HPS_IMAGE:-}" ]; then
     echo "packages/build.sh: $deb is kept (see the top of this script)"
-    # A kept package must still be what the sources say, as far as that can be told: its
-    # boot script is compared with boot.cmd (after the 72 bytes mkimage puts in front).
-    dpkg-deb --fsys-tarfile "$deb" | tar -xO "./usr/lib/de25-nano/boot/$boot/boot.scr" | tail -c +73 |
-        cmp -s - "$top/packages/boot/boot.cmd" ||
-        fail "packages/boot/boot.cmd has changed since $deb was made.
-Raise BOOT_VERSION in packages/VERSIONS (packages/README.md, \"Versions\"), or set REBUILD_BOOT=1
-to make the package again with the same version."
+elif [ -f "$old" ] && [ -f "$oldjic" ] && [ -z "${REBUILD_HPS_IMAGE:-}" ]; then
+    echo "packages/build.sh: the HPS image is taken from $old (see the top of this script)"
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    dpkg-deb --fsys-tarfile "$old" | tar -xO "./usr/lib/de25-nano/boot/$boot/hps.rpd" > "$tmp/hps.rpd"
+    [ -s "$tmp/hps.rpd" ] || fail "no hps.rpd in $old"
+    rm -f "$out"/de25-nano-hps-image-"${boot}"_*.deb "$out"/de25-nano-hps-image-"${boot}"_*.hps.jic
+    inner hps-image "$boot" "$HPS_IMAGE_VERSION" "$tmp/hps.rpd" "$out"
+    cp "$oldjic" "$jic"
 else
-    rm -f "$out"/de25-nano-boot-"${boot}"_*.deb "$out"/de25-nano-boot-"${boot}"_*.hps.jic
-    inner boot "$boot" "$BOOT_VERSION" "$itb" "$f/hps.rpd" "$out"
+    rm -f "$out"/de25-nano-hps-image-"${boot}"_*.deb "$out"/de25-nano-hps-image-"${boot}"_*.hps.jic
+    inner hps-image "$boot" "$HPS_IMAGE_VERSION" "$f/hps.rpd" "$out"
     # The same HPS image in the form Altera's programmer takes, kept beside the package it
     # belongs to; a release carries it (flash-jtag.md).
-    cp "$f/hps.jic" "$out/de25-nano-boot-${boot}_$BOOT_VERSION.hps.jic"
+    cp "$f/hps.jic" "$jic"
 fi
 
 rm -f "$out"/de25-nano-core-base_*.deb

@@ -10,10 +10,12 @@ top=$(cd "$(dirname "$0")/.." && pwd)
 work=$top/work; out=$top/out/u-boot
 mkdir -p "$work" "$out"
 
-# Terasic's sources, at the commits the board's factory loader was built from.
-TFA_REPO=https://github.com/terasic/arm-trusted-firmware
-TFA_BRANCH=de25-nano-v2.12.0
-TFA_COMMIT=580dcb5c4e10aa7daff2bf69d493c076a6d3e665
+# TF-A from Altera: Terasic's de25-nano-v2.12.0 answers the kernel's SDM requests wrongly
+# (README.md, Source).
+TFA_REPO=https://github.com/altera-fpga/arm-trusted-firmware
+TFA_BRANCH=socfpga_v2.15.0
+TFA_COMMIT=09c4dc6628810d8570af69db43918d344f9e80e9
+# Terasic's U-Boot, at the commit the board's factory loader was built from.
 UBOOT_REPO=https://github.com/terasic/u-boot-socfpga
 UBOOT_BRANCH=de25-nano-v2025.01
 UBOOT_COMMIT=d0f8813fd6bf8191d49c8b8d2035ffd2ae10c413
@@ -28,10 +30,12 @@ fetch() {   # fetch DIR REPO BRANCH COMMIT
         exit 1
     }
 }
-fetch arm-trusted-firmware "$TFA_REPO" "$TFA_BRANCH" "$TFA_COMMIT"
+fetch tf-a "$TFA_REPO" "$TFA_BRANCH" "$TFA_COMMIT"
 fetch u-boot-socfpga "$UBOOT_REPO" "$UBOOT_BRANCH" "$UBOOT_COMMIT"
 
-# The change to Terasic's U-Boot source (README.md, Source), applied to clean files each time.
+# The changes to the sources (README.md, Source), applied to clean files each time.
+git -C "$work/tf-a" checkout -q -- .
+git -C "$work/tf-a" apply "$top/u-boot/tf-a-cmd-desc-wrap.patch"
 git -C "$work/u-boot-socfpga" checkout -q -- .
 git -C "$work/u-boot-socfpga" apply "$top/u-boot/qspi-flash.patch"
 
@@ -39,10 +43,12 @@ docker build -q -t de25-nano-uboot "$top/u-boot" >/dev/null
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$top":"$top" -w "$work" de25-nano-uboot sh -euc '
     jobs=$(nproc)
-    # TF-A first: U-Boot packs its bl31.bin into u-boot.itb.
-    make -C arm-trusted-firmware -j"$jobs" PLAT=agilex5 bl31
+    # TF-A first: U-Boot packs its bl31.bin into u-boot.itb. The console of the board is
+    # UART1; the Altera TF-A defaults to UART0, which is held in reset, and BL31 then hangs.
+    # (No apostrophes in this block: it is inside single quotes.)
+    make -C tf-a -j"$jobs" PLAT=agilex5 SOCFPGA_UART_CONFIG=1 bl31
     cd u-boot-socfpga
-    ln -sf ../arm-trusted-firmware/build/agilex5/release/bl31.bin .
+    ln -sf ../tf-a/build/agilex5/release/bl31.bin .
     make socfpga_agilex5_de25_nano_defconfig
     scripts/kconfig/merge_config.sh -m .config "'"$top"'/u-boot/de25-nano.fragment"
     make olddefconfig

@@ -18,15 +18,15 @@ Altera configures this chip in two phases, in what it calls HPS boot first mode:
 **QSPI flash, on the board.**
 
 - Stage 1: the factory contents, Terasic's whole FPGA design with a boot loader.
-- Stage 2: the HPS image of the boot package (`hps.rpd`), and no FPGA logic. Written by
+- Stage 2: the HPS image (`hps.rpd`, from `de25-nano-hps-image-base`), and no FPGA logic. Written by
   `de25-fpga`, or over JTAG ([flash-jtag.md](flash-jtag.md)).
 
 **SD card, partition 1.** FAT, 64 MB, mounted at `/boot/firmware`. This is what U-Boot uses.
 
 | File | What it is |
 |---|---|
-| `u-boot.itb` | U-Boot with TF-A |
-| `boot.scr` | The U-Boot script |
+| `u-boot.itb` | U-Boot with TF-A, from `de25-nano-u-boot` |
+| `boot.scr` | The U-Boot script, from `de25-nano-u-boot` |
 | `uboot.env` | U-Boot's saved settings, if any have been saved |
 | `fpga.rbf`, `fpga-core.txt` | The selected core image and its name; there only after `de25-fpga select` (stage 2) |
 | `write-on-boot.rpd`, `write-on-boot.txt` | The new flash contents and their crc32; there only between a flash write asked for on a board with the factory flash contents and the boot that carries it out |
@@ -41,8 +41,9 @@ Altera configures this chip in two phases, in what it calls HPS boot first mode:
 | `/boot/vmlinuz-<release>` | The kernel, gzip-compressed, from the kernel package |
 | `/usr/lib/linux-image-<release>/intel/socfpga_agilex5_de25_nano.dtb` | The kernel's device tree for the board, from the kernel package |
 | `/boot/extlinux/extlinux.conf` | The boot menu, written by Debian's `u-boot-update` from `/etc/default/u-boot` |
-| `/usr/lib/de25-nano/boot/base/` | The boot package `de25-nano-boot-base`: `hps.rpd`, `u-boot.itb`, `boot.scr`. The boot does not look here. |
-| `/usr/lib/de25-nano/core/<name>/` | A core package, `de25-nano-core-<name>`: `fpga.rbf`, its overlay `fpga.dtbo`, and `boot`, the name of the boot package it was built for. The boot does not look here. |
+| `/usr/lib/de25-nano/u-boot/` | The package `de25-nano-u-boot`: `u-boot.itb` and `boot.scr`, which installing or upgrading it copies to partition 1. The boot does not look here. |
+| `/usr/lib/de25-nano/hps-image/base/` | The package `de25-nano-hps-image-base`: `hps.rpd`, the HPS image for the flash. The boot does not look here. |
+| `/usr/lib/de25-nano/core/<name>/` | A core package, `de25-nano-core-<name>`: `fpga.rbf`, its overlay `fpga.dtbo`, and `boot`, the name of the HPS image it was built for. The boot does not look here. |
 | `/boot/dtbo/fpga.dtbo` | The selected core's overlay; there only after `de25-fpga select` (stage 2) |
 
 ### Boot sequence
@@ -87,7 +88,7 @@ and the card.
 
 | What | Must fit | How it is kept so |
 |---|---|---|
-| The core image, on the card | The SoC settings in the flash's HPS image: the chip refuses a core image built for other settings, and the board then cannot restart until it is power cycled | The settings have a name, `base`, which is the name of the boot package, `de25-nano-boot-base`. Every core package depends on the boot package it was built for, and `de25-fpga select` puts a core on the card only when it fits the flash, or has the flash written to fit. |
+| The core image, on the card | The SoC settings in the flash's HPS image: the chip refuses a core image built for other settings, and the board then cannot restart until it is power cycled | The settings have a name, `base`, which is in the name of the HPS image package, `de25-nano-hps-image-base`. Every core package depends on the HPS image it was built for, and `de25-fpga select` puts a core on the card only when it fits the flash, or has the flash written to fit. |
 | `u-boot.itb` and `boot.scr`, on the card | The SPL in the flash: the same U-Boot source | The three are one package and are put in place together, whenever the flash is written. |
 | The overlay, on the card | The core image | Both come from one package and are copied together. U-Boot applies the overlay only if the core image loaded. |
 
@@ -98,10 +99,10 @@ a core running; the flash is something the core needs. So the ordinary command i
 Linux has no way to ask the flash what its SoC settings are. `select` takes a core to fit
 when one of these holds:
 
-- the core now running was built for the same boot package: a running core is proof of what
+- the core now running was built for the same HPS image: a running core is proof of what
   the flash holds. Linux knows which core is running from two properties its overlay puts
   in the device tree, `/chosen/de25-nano,core` and `/chosen/de25-nano,boot`;
-- the flash holds, byte for byte, the HPS image of that boot package as installed;
+- the flash holds, byte for byte, that HPS image as installed;
 - a flash write of that HPS image is waiting for the next boot.
 
 If none holds, `select` says that the flash has to be written with the HPS image the core
@@ -118,8 +119,9 @@ start:
 | Package upgraded | Effect |
 |---|---|
 | The kernel | The next boot runs it; the previous one stays in the boot menu |
-| The selected core | The next boot loads it. If the new version was built for another boot package, the card keeps the old one and the upgrade says so. |
-| The boot package | If the flash holds exactly the new package's HPS image, `u-boot.itb` and `boot.scr` on the card are renewed. If not, the card is left alone until `de25-fpga flash-write`, which also deselects a core that would not load on what it writes. |
+| The selected core | The next boot loads it. If the new version was built for another HPS image, the card keeps the old one and the upgrade says so. |
+| U-Boot (`de25-nano-u-boot`) | `u-boot.itb` and `boot.scr` on the card are renewed, whatever the flash holds; the old `u-boot.itb` is kept as `u-boot-previous.itb`. |
+| The HPS image | Nothing, until `de25-fpga flash-write`, which also deselects a core that would not load on what it writes. |
 
 ### Writing the flash
 
@@ -134,8 +136,8 @@ without JTAG.
 | Part | Where it is | What it does |
 |---|---|---|
 | `sdmflash` | A U-Boot command, added by `u-boot/qspi-flash.patch` | Reads, erases and writes the flash through the SDM |
-| `hps.rpd` | `/usr/lib/de25-nano/boot/base`, from the boot package | The new flash contents as raw bytes, from the start of the flash to the end of the data (about 2.5 MB of the 16 MiB) |
-| `de25-fpga select`, `de25-fpga flash-write` | `/usr/sbin`, from `de25-nano-fpga-tools` | Put the boot package's `u-boot.itb` and `boot.scr` on the FAT partition. On a board where Linux has no `/dev/mtd0` they then copy `hps.rpd` there as `write-on-boot.rpd`, with its crc32 in `write-on-boot.txt`. On a board where Linux has the flash they write `hps.rpd` to `/dev/mtd0` themselves. |
+| `hps.rpd` | `/usr/lib/de25-nano/hps-image/base`, from `de25-nano-hps-image-base` | The new flash contents as raw bytes, from the start of the flash to the end of the data (about 2.5 MB of the 16 MiB) |
+| `de25-fpga select`, `de25-fpga flash-write` | `/usr/sbin`, from `de25-nano-fpga-tools` | Make sure the installed `u-boot.itb` and `boot.scr` are on the FAT partition. On a board where Linux has no `/dev/mtd0` they then copy `hps.rpd` there as `write-on-boot.rpd`, with its crc32 in `write-on-boot.txt`. On a board where Linux has the flash they write `hps.rpd` to `/dev/mtd0` themselves. |
 | `boot.scr` | The FAT partition | When `write-on-boot.rpd` is there and the SDM has kept the flash: checks the file's size and crc32 and removes it; reads the whole flash, saves it as `saved-<crc32>.rpd` unless that file is already there, and reads the save back from the card; only then erases, writes, reads back and compares; and stays there. On failure it records the failing step in `write-on-boot-failed.txt`. |
 | `HPS_LED` | The one LED wired to the SoC | Shows progress: slow blinking while working, steady on when done, fast blinking on failure |
 | `de25-fpga flash-restore` | `/usr/sbin` | Writes a `saved-<crc32>.rpd` back from Linux through `/dev/mtd0` |

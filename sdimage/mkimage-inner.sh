@@ -2,8 +2,8 @@
 # Runs inside the build container as root. Called by build-image; see that file for the inputs.
 # Produces /out/$IMAGE_NAME: MBR; partition 1 FAT (/boot/firmware: U-Boot and its boot script);
 # partition 2 ext4 (/, with the kernel and the boot menu in /boot, and this repository's
-# packages installed: the commands, and with them the boot package and the base core in
-# /usr/lib/de25-nano, the core not yet selected).
+# packages installed: the commands and U-Boot, and with them the HPS image and the base core
+# in /usr/lib/de25-nano, the core not yet selected).
 set -eu
 
 : "${SUITE:=trixie}" "${HOSTNAME_:=de25-nano}" "${USER_:=debian}" "${IMAGE_NAME:=de25-nano.img}"
@@ -16,20 +16,19 @@ KREL=$(dpkg-deb -f "$DEB" Package | sed 's/^linux-image-//')
 DTB=intel/socfpga_agilex5_de25_nano.dtb    # under the package's device tree directory; fdtfile in boot.cmd
 TOOLS=$(ls /in/de25-nano-fpga-tools_*.deb 2>/dev/null | head -1)
 [ -n "$TOOLS" ] || { echo "no de25-nano-fpga-tools_*.deb in the input directory" >&2; exit 1; }
-# The boot package and the core packages: both or neither.
-BOOT=$(ls /in/de25-nano-boot-*.deb 2>/dev/null | head -1)
+UBOOT=$(ls /in/de25-nano-u-boot_*.deb 2>/dev/null | head -1)
+[ -n "$UBOOT" ] || { echo "no de25-nano-u-boot_*.deb in the input directory" >&2; exit 1; }
+# The HPS image package and the core packages: both or neither.
+HPS=$(ls /in/de25-nano-hps-image-*.deb 2>/dev/null | head -1)
 CORES=$(ls /in/de25-nano-core-*.deb 2>/dev/null || true)
 FABRIC=no
-if [ -n "$BOOT" ] || [ -n "$CORES" ]; then
-  [ -n "$BOOT" ] && [ -n "$CORES" ] || { echo "a boot package and a core package go together" >&2; exit 1; }
+if [ -n "$HPS" ] || [ -n "$CORES" ]; then
+  [ -n "$HPS" ] && [ -n "$CORES" ] || { echo "an HPS image package and a core package go together" >&2; exit 1; }
   FABRIC=yes
-  BOOT_NAME=$(dpkg-deb -f "$BOOT" Package | sed 's/^de25-nano-boot-//')
-else
-  [ -f /in/u-boot.itb ] && [ -f /in/boot.cmd ] || { echo "without a boot package, u-boot.itb and boot.cmd are needed" >&2; exit 1; }
 fi
 PARTUUID_ROOT=$(printf '%08x-02' "$DISK_ID")
 PARTUUID_FAT=$(printf '%08x-01' "$DISK_ID")
-echo "kernel release $KREL, boot package and core in the image: $FABRIC, root PARTUUID=$PARTUUID_ROOT"
+echo "kernel release $KREL, HPS image and core in the image: $FABRIC, root PARTUUID=$PARTUUID_ROOT"
 
 work=/work; root=$work/root
 mkdir -p "$work"; find "$work" -mindepth 1 -maxdepth 1 -exec rm -rf {} +; mkdir -p "$root"
@@ -67,14 +66,15 @@ cat "$menu"
 # curve's udev rule, script and settings, and the HDMI transmitter's script and unit. Those do
 # nothing without a core: the udev rule waits for the fan controller, and the HDMI unit has a
 # condition on the I2C bus that the overlay enables.
-# de25-nano-boot-<name>: the HPS image for the flash, with its u-boot.itb and boot.scr.
+# de25-nano-u-boot: u-boot.itb and boot.scr, which step 5 also puts on the FAT partition.
+# de25-nano-hps-image-<name>: the HPS image for the flash.
 # de25-nano-core-<name>: a core image and its overlay.
 # Their files stay in /usr/lib/de25-nano, out of the way of the boot, until "de25-fpga
 # select" is run on the board. (Their maintainer scripts do nothing here:
 # /boot/firmware is not mounted.)
 mkdir -p "$root/tmp/debs"
-cp "$TOOLS" "$root/tmp/debs/"
-if [ "$FABRIC" = yes ]; then cp "$BOOT" $CORES "$root/tmp/debs/"; fi
+cp "$TOOLS" "$UBOOT" "$root/tmp/debs/"
+if [ "$FABRIC" = yes ]; then cp "$HPS" $CORES "$root/tmp/debs/"; fi
 chroot "$root" sh -c 'dpkg -i /tmp/debs/*.deb'
 rm -rf "$root/tmp/debs"
 chroot "$root" systemctl is-enabled de25-hdmi-init.service >/dev/null || { echo "de25-hdmi-init.service is not enabled" >&2; exit 1; }
@@ -154,17 +154,11 @@ img=/out/$IMAGE_NAME
 root_mb=$((IMAGE_MB - FAT_MB - 1))
 rm -f "$work/fat.img" "$work/root.img" "$img"
 mkfs.vfat -C -n FIRMWARE "$work/fat.img" $((FAT_MB * 1024)) >/dev/null
-# U-Boot and its boot script, from the boot package: the same two files that a
-# flash write puts there. The script sets the device tree name for the menu, writes the flash when
-# "de25-fpga" has asked for it, and loads fpga.rbf if it is there. The image does not
-# put fpga.rbf there: "de25-fpga select" does, on the board. Without a boot package, U-Boot
-# comes from Task B and the script is wrapped here.
-if [ "$FABRIC" = yes ]; then
-  cp "$root/usr/lib/de25-nano/boot/$BOOT_NAME/u-boot.itb" "$root/usr/lib/de25-nano/boot/$BOOT_NAME/boot.scr" "$work/"
-else
-  cp /in/u-boot.itb "$work/u-boot.itb"
-  mkimage -A arm64 -T script -C none -n "DE25-Nano boot script" -d /in/boot.cmd "$work/boot.scr" >/dev/null
-fi
+# U-Boot and its boot script, from the U-Boot package: the same two files that installing
+# or upgrading it puts there on a board. The script sets the device tree name for the menu,
+# writes the flash when "de25-fpga" has asked for it, and loads fpga.rbf if it is there. The
+# image does not put fpga.rbf there: "de25-fpga select" does, on the board.
+cp "$root/usr/lib/de25-nano/u-boot/u-boot.itb" "$root/usr/lib/de25-nano/u-boot/boot.scr" "$work/"
 mcopy -i "$work/fat.img" "$work/u-boot.itb" ::u-boot.itb
 mcopy -i "$work/fat.img" "$work/boot.scr" ::boot.scr
 sed -e "s/@USER@/$USER_/g" -e "s/@HOSTNAME@/$HOSTNAME_/g" /sd/files/firmware-README.txt > "$work/README.txt"

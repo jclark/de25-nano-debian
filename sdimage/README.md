@@ -5,8 +5,8 @@ flowchart LR
   deb(["Debian archive"]) --> m["Build the image"]
   s(["build-image, files/"]) --> m
   k[/"linux-image-...arm64.deb<br/>from Task K"/] --> m
-  t[/"de25-nano-fpga-tools<br/>from Task P"/] --> m
-  f[/"de25-nano-boot-base,<br/>de25-nano-core-base<br/>from Task P"/] -.-> m
+  t[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot<br/>from Task P"/] --> m
+  f[/"de25-nano-hps-image-base,<br/>de25-nano-core-base<br/>from Task P"/] -.-> m
   m --> img[/"de25-nano.img"/]
 ```
 
@@ -15,18 +15,18 @@ flowchart LR
 `out/sdimage/de25-nano.img`: a complete card image, 1 GB (about 115 MB compressed with `xz`),
 to be written to a microSD card ([install.md](../install.md)).
 
-It is one image for every board. The boot package and the base core are installed in it
+It is one image for every board. The HPS image and the base core are installed in it
 as packages, with their files in `/usr/lib/de25-nano/`, where the boot does not use them, so
 a new card boots without a core, which is stage 1. On the board, `sudo de25-fpga select base`
 has the flash written with the HPS image the core needs, and copies the core image and its
 overlay to where the boot uses them ([install.md](../install.md)).
 
 When Task F has not been built, the script makes `out/sdimage/de25-nano-nofpga.img` instead:
-the same image without the boot package and the core.
+the same image without the HPS image and the core.
 
 Partition 1: FAT, 64 MB, mounted at `/boot/firmware`.
 
-- `u-boot.itb` and `boot.scr`, the U-Boot script: the boot package's
+- `u-boot.itb` and `boot.scr`, the U-Boot script: those of `de25-nano-u-boot`
 - `README.txt`
 - once a core is selected: `fpga.rbf`, the core image, and `fpga-core.txt`, its name
 - while a flash write is waiting: `write-on-boot.rpd` and `write-on-boot.txt`; after it:
@@ -37,8 +37,9 @@ Partition 2: ext4, the rest of the card, mounted at `/`.
 
 - Debian 13
 - the kernel package from Task K, and `/boot/extlinux/extlinux.conf`, the boot menu
-- the packages from Task P: `de25-nano-fpga-tools`, `de25-nano-boot-base` (in
-  `/usr/lib/de25-nano/boot/base/`) and `de25-nano-core-base` (in
+- the packages from Task P: `de25-nano-fpga-tools`, `de25-nano-u-boot` (in
+  `/usr/lib/de25-nano/u-boot/`), `de25-nano-hps-image-base` (in
+  `/usr/lib/de25-nano/hps-image/base/`) and `de25-nano-core-base` (in
   `/usr/lib/de25-nano/core/base/`)
 - once a core is selected: `/boot/dtbo/fpga.dtbo`, its overlay, where the boot menu finds it
 
@@ -47,7 +48,7 @@ script, then partition 2 for the menu.
 
 This task owns the layout of the card. The pieces that make it boot:
 
-- **`boot.scr`**, from the boot package (`packages/boot/boot.cmd`). It gives U-Boot what its
+- **`boot.scr`**, from `de25-nano-u-boot` (`packages/boot/boot.cmd`). It gives U-Boot what its
   own configuration for this board lacks: the name of the device tree file inside a kernel
   package's directory, and the address and size limit for unpacking a compressed kernel. If
   `fpga.rbf` is on the partition and the chip has handed the flash to the SoC, it loads the
@@ -89,9 +90,9 @@ password is `debian` and has to be changed at the first login. The network uses 
 ## What it needs first
 
 - Task K: `out/kernel/linux-image-*_arm64.deb`.
-- Task P: `out/packages/de25-nano-fpga-tools_*.deb`, and for the complete image
-  `de25-nano-boot-base_*.deb` and `de25-nano-core-base_*.deb`, which need Tasks B and F.
-- Without those two packages, Task B: `out/u-boot/u-boot.itb`.
+- Task P: `out/packages/de25-nano-fpga-tools_*.deb` and `de25-nano-u-boot_*.deb` (which
+  needs Task B), and for the complete image `de25-nano-hps-image-base_*.deb` and
+  `de25-nano-core-base_*.deb`, which need Task F.
 
 ## Tools to download
 
@@ -164,9 +165,10 @@ sudo apt install ./linux-image-*.deb ./de25-nano-*.deb
 | the kernel | The boot menu is rewritten and the newest kernel becomes its default; the old one stays as the second entry until its package is removed. |
 | `de25-nano-fpga-tools` | In effect at once. |
 | `de25-nano-core-base`, or another core | If it is the selected core, the new one loads at the next boot. |
-| `de25-nano-boot-base` | If the flash holds exactly its HPS image, `u-boot.itb` and `boot.scr` on the card are renewed and take effect at the next boot. If not, nothing changes until `sudo de25-fpga flash-write`, which writes the flash and needs a power cycle. |
+| `de25-nano-u-boot` | `u-boot.itb` and `boot.scr` on the card are renewed and take effect at the next boot; the old `u-boot.itb` is kept as `u-boot-previous.itb`. |
+| `de25-nano-hps-image-base` | Nothing changes until `sudo de25-fpga flash-write`, which writes the flash and needs a power cycle. |
 
 `sudo de25-fpga status` says how things stand afterwards.
 
-To add the boot package and a core to a card made from `de25-nano-nofpga.img`, install the
+To add the HPS image and a core to a card made from `de25-nano-nofpga.img`, install the
 two packages in the same way, then carry on as in [install.md](../install.md).

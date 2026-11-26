@@ -7,21 +7,22 @@
 #   de25-fpga select [--yes] NAME         load that core from the next boot on; writes the flash
 #                                         first if it does not hold what the core needs
 #   de25-fpga disable                     load no core from the next boot on
-#   de25-fpga flash-write [--yes] [NAME]  write the HPS image of the boot package NAME to the
-#                                         flash, with its U-Boot on the card
+#   de25-fpga flash-write [--yes] [NAME]  write the HPS image NAME to the flash
 #   de25-fpga flash-restore [--yes] [FILE]  write saved flash contents back
 #
 # The commands that would write the flash say so and ask first; --yes answers for you.
 # Nothing else writes the flash. See de25-fpga(8).
 #
 # Where things are:
-#   /usr/lib/de25-nano/boot/<boot>/   a boot package (de25-nano-boot-<boot>): what runs before
-#                                     the kernel, built together: hps.rpd, the HPS image for the
-#                                     flash (the SoC's settings and U-Boot's SPL), and the
-#                                     u-boot.itb and boot.scr that go on the FAT partition
+#   /usr/lib/de25-nano/hps-image/<name>/  an HPS image package (de25-nano-hps-image-<name>):
+#                                     hps.rpd, the HPS image for the flash (Altera's phase 1:
+#                                     the SoC's settings and U-Boot's SPL)
+#   /usr/lib/de25-nano/u-boot/        the U-Boot package (de25-nano-u-boot): u-boot.itb and
+#                                     boot.scr, which go on the FAT partition whatever the
+#                                     flash holds
 #   /usr/lib/de25-nano/core/<core>/   a core package (de25-nano-core-<core>): fpga.rbf, the core
 #                                     image; fpga.dtbo, its device tree overlay; boot, the name
-#                                     of the boot package whose HPS image it loads on
+#                                     of the HPS image it loads on
 #   /boot/firmware                    the FAT partition: what U-Boot uses (u-boot.itb, boot.scr,
 #                                     the selected core as fpga.rbf, its name in fpga-core.txt),
 #                                     and the files of a flash write
@@ -89,38 +90,43 @@ boot_id() { cat "$root/proc/sys/kernel/random/boot_id" 2>/dev/null || echo unkno
 
 # ---- What is installed
 
-boot_dir() { echo "$lib/boot/$1"; }
+boot_dir() { echo "$lib/hps-image/$1"; }
+uboot_dir=$lib/u-boot
 core_dir() { echo "$lib/core/$1"; }
-boot_names() { for d in "$lib"/boot/*/; do [ ! -f "$d/hps.rpd" ] || basename "$d"; done 2>/dev/null; }
+boot_names() { for d in "$lib"/hps-image/*/; do [ ! -f "$d/hps.rpd" ] || basename "$d"; done 2>/dev/null; }
 core_names() { for d in "$lib"/core/*/; do [ ! -f "$d/fpga.rbf" ] || basename "$d"; done 2>/dev/null; }
 core_boot() { cat "$(core_dir "$1")/boot"; }
 need_core() {
     [ -f "$(core_dir "$1")/fpga.rbf" ] && [ -f "$(core_dir "$1")/fpga.dtbo" ] && [ -f "$(core_dir "$1")/boot" ] ||
         fail "no core $1 (no fpga.rbf, fpga.dtbo and boot in $(core_dir "$1")). Installed: $(core_names | tr '\n' ' ')"
     case $(core_boot "$1") in
-    ''|*[!a-z0-9-]*) fail "$(core_dir "$1")/boot does not name a boot package" ;;
+    ''|*[!a-z0-9-]*) fail "$(core_dir "$1")/boot does not name an HPS image" ;;
     esac
 }
 need_boot() {
-    for f in hps.rpd u-boot.itb boot.scr; do
-        [ -f "$(boot_dir "$1")/$f" ] ||
-            fail "no boot package $1 (no $f in $(boot_dir "$1")). Installed: $(boot_names | tr '\n' ' ')"
-    done
+    [ -f "$(boot_dir "$1")/hps.rpd" ] ||
+        fail "no HPS image $1 (no $(boot_dir "$1")/hps.rpd). Installed: $(boot_names | tr '\n' ' ')"
+    need_uboot
     size=$(stat -c %s "$(boot_dir "$1")/hps.rpd")
     [ "$size" -gt 0 ] && [ "$size" -le $flash_bytes ] && [ $((size % 4)) -eq 0 ] ||
         fail "$(boot_dir "$1")/hps.rpd has an unusable size ($size bytes)"
 }
-only_boot() {   # the installed boot package, when there is exactly one
+need_uboot() {
+    for f in u-boot.itb boot.scr; do
+        [ -f "$uboot_dir/$f" ] || fail "no $uboot_dir/$f: is de25-nano-u-boot installed?"
+    done
+}
+only_boot() {   # the installed HPS image, when there is exactly one
     set -- $(boot_names)
-    [ $# -ne 0 ] || fail "no boot package is installed (de25-nano-boot-...)"
-    [ $# -eq 1 ] || fail "$# boot packages are installed ($*): name one"
+    [ $# -ne 0 ] || fail "no HPS image is installed (de25-nano-hps-image-...)"
+    [ $# -eq 1 ] || fail "$# HPS images are installed ($*): name one"
     echo "$1"
 }
 
 # ---- What the board is doing
 
 # The core that is running: its overlay, which U-Boot applies only when the core image has
-# loaded, carries the core's name and the name of the boot package it loads on.
+# loaded, carries the core's name and the name of the HPS image it loads on.
 running_core() { [ ! -r "$chosen/de25-nano,core" ] || tr -d '\000' < "$chosen/de25-nano,core"; }
 running_boot() { [ ! -r "$chosen/de25-nano,boot" ] || tr -d '\000' < "$chosen/de25-nano,boot"; }
 # A core is also running when the frame buffer of an overlay without those names is there:
@@ -139,16 +145,16 @@ flash_handed_over() { [ -e "$mtd" ]; }
 flash_holds() {  # flash_holds FILE: the flash starts with exactly these bytes
     [ -r "$mtd" ] && cmp -s -n "$(stat -c %s "$1")" "$mtd" "$1"
 }
-flash_boot() {   # the boot package whose HPS image the flash holds exactly, or nothing
+flash_boot() {   # the installed HPS image the flash holds exactly, or nothing
     for b in $(boot_names); do
         if flash_holds "$(boot_dir "$b")/hps.rpd"; then echo "$b"; return; fi
     done
 }
-pending_boot() { # the boot package a waiting flash write is for, or nothing
+pending_boot() { # the HPS image a waiting flash write is for, or nothing
     [ -f "$request" ] || return 0
     sed -n 's/^flash_new_boot=//p' "$request_txt" 2>/dev/null || true
 }
-# fits BOOT: can it be seen that a core for that boot package will load?
+# fits NAME: can it be seen that a core for that HPS image will load?
 fits() {
     [ -n "$1" ] || return 1
     # The core now running loads on the same HPS image: a running core is proof of what the
@@ -176,15 +182,15 @@ remove_core() {
     menu_update
     sync
 }
-card_matches() { # card_matches BOOT: the card has that package's u-boot.itb and boot.scr
-    cmp -s "$(boot_dir "$1")/u-boot.itb" "$fat/u-boot.itb" && cmp -s "$(boot_dir "$1")/boot.scr" "$fat/boot.scr"
+card_matches() { # the card has the installed u-boot.itb and boot.scr
+    cmp -s "$uboot_dir/u-boot.itb" "$fat/u-boot.itb" && cmp -s "$uboot_dir/boot.scr" "$fat/boot.scr"
 }
-card_put() {    # card_put BOOT: put them there, keeping the U-Boot that was there
-    if [ -f "$fat/u-boot.itb" ] && ! cmp -s "$(boot_dir "$1")/u-boot.itb" "$fat/u-boot.itb"; then
+card_put() {    # put them there, keeping the U-Boot that was there
+    if [ -f "$fat/u-boot.itb" ] && ! cmp -s "$uboot_dir/u-boot.itb" "$fat/u-boot.itb"; then
         cp "$fat/u-boot.itb" "$fat/u-boot-previous.itb"
     fi
-    put "$(boot_dir "$1")/boot.scr" "$fat/boot.scr"
-    put "$(boot_dir "$1")/u-boot.itb" "$fat/u-boot.itb"
+    put "$uboot_dir/boot.scr" "$fat/boot.scr"
+    put "$uboot_dir/u-boot.itb" "$fat/u-boot.itb"
     sync
 }
 remove_request() { rm -f "$request" "$request.new" "$request_txt" "$failed"; }
@@ -203,10 +209,11 @@ need_whole_flash() {
         fail "$mtd is not the whole $flash_bytes-byte flash"
 }
 
-# Writing the flash with a boot package's HPS image is two steps, so that whoever asks can put
-# other things in place between the yes and the write: flash_ask says how it will be done
-# and asks (the caller has said why); flash_do does it, puts the package's u-boot.itb and
-# boot.scr on the card, and sets $after to what the user has to do next.
+# Writing the flash with an HPS image is two steps, so that whoever asks can put other things
+# in place between the yes and the write: flash_ask says how it will be done and asks (the
+# caller has said why); flash_do does it, makes sure the installed u-boot.itb and boot.scr are
+# on the card (U-Boot does the writing on a board that keeps the flash from the SoC), and sets
+# $after to what the user has to do next.
 flash_ask() {
     if ! flash_handed_over; then
         cat <<EOF
@@ -226,12 +233,12 @@ EOF
         confirm "Reflash the board now?"
     fi
 }
-flash_do() {    # flash_do BOOT
+flash_do() {    # flash_do NAME
     rpd=$(boot_dir "$1")/hps.rpd
     remove_request
     if ! flash_handed_over; then
         # The SDM keeps the flash: U-Boot writes it, at the next boot.
-        card_put "$1"
+        card_put
         # Last, so that U-Boot finds the request only when everything else is in place.
         cp "$rpd" "$request.new"
         cmp -s "$rpd" "$request.new" || fail "copying hps.rpd to $fat failed"
@@ -247,7 +254,7 @@ then watch the LED beside the HPS KEY button:
     four blinks a second            failed: see the serial console"
     else
         mtd_write "$rpd"
-        card_put "$1"
+        card_put
         after="
 The board has been reflashed. Shut it down and power cycle it now:
     sudo systemctl halt
@@ -281,7 +288,7 @@ list)
         state=
         [ "$c" != "$sel" ] || state="selected"
         [ "$c" != "$run" ] || state="${state:+$state, }running"
-        printf '%-12s %-20s for de25-nano-boot-%s\n' "$c" "$state" "$(core_boot "$c")"
+        printf '%-12s %-20s for de25-nano-hps-image-%s\n' "$c" "$state" "$(core_boot "$c")"
     done
     ;;
 select)
@@ -338,17 +345,17 @@ flash-write)
     need_fat
     if flash_holds "$(boot_dir "$boot")/hps.rpd"; then
         remove_request
-        if card_matches "$boot"; then
-            echo "Nothing to do: the board is already flashed with de25-nano-boot-$boot."
+        if card_matches; then
+            echo "Nothing to do: the flash already holds de25-nano-hps-image-$boot."
         else
-            card_put "$boot"
-            echo "The board is already flashed with de25-nano-boot-$boot and is not reflashed."
+            card_put
+            echo "The flash already holds de25-nano-hps-image-$boot and is not written."
             echo "U-Boot on the SD card has been updated and is used from the next boot."
         fi
         exit 0
     fi
     cat <<EOF
-The board will be reflashed with de25-nano-boot-$boot.
+The board will be reflashed with de25-nano-hps-image-$boot.
 EOF
     flash_ask
     # A selected core that will not load on what is about to be written is not left selected.
@@ -426,23 +433,22 @@ status)
     else
         b=$(flash_boot)
         if [ -n "$b" ]; then
-            v=$(version_of "de25-nano-boot-$b")
-            echo "Flash: de25-nano-boot-$b${v:+ $v}, as installed"
+            v=$(version_of "de25-nano-hps-image-$b")
+            echo "Flash: de25-nano-hps-image-$b${v:+ $v}, as installed"
         elif [ -n "$(running_boot)" ]; then
-            echo "Flash: de25-nano-boot-$(running_boot), an earlier build than the one installed"
+            echo "Flash: HPS image $(running_boot), another build than the one installed"
         else
-            echo "Flash: not from an installed boot package"
+            echo "Flash: not an installed HPS image"
         fi
     fi
     if fat_mounted; then
-        found=
-        for b in $(boot_names); do
-            if card_matches "$b"; then found=$b; fi
-        done
-        if [ -n "$found" ]; then
-            echo "U-Boot on the SD card: de25-nano-boot-$found, as installed"
+        v=$(version_of de25-nano-u-boot)
+        if [ ! -f "$uboot_dir/u-boot.itb" ]; then
+            echo "U-Boot on the SD card: de25-nano-u-boot is not installed"
+        elif card_matches; then
+            echo "U-Boot on the SD card: de25-nano-u-boot${v:+ $v}, as installed"
         else
-            echo "U-Boot on the SD card: not from an installed boot package"
+            echo "U-Boot on the SD card: not de25-nano-u-boot${v:+ $v} as installed"
         fi
     else
         echo "U-Boot on the SD card: $fat is not mounted"
@@ -451,7 +457,7 @@ status)
         echo "Reflash: a stale request is on the SD card; select or flash-write clears it"
     elif [ -f "$request" ]; then
         b=$(pending_boot)
-        echo "Reflash: at the next boot${b:+ (de25-nano-boot-$b)}"
+        echo "Reflash: at the next boot${b:+ (de25-nano-hps-image-$b)}"
     elif [ -f "$failed" ]; then
         echo "Reflash: the last one failed while $(tr -d '\000' < "$failed" | sed -n 's/^failed_while=//p')"
     else
@@ -505,27 +511,27 @@ hook)
     # and the flash is never written.
     fat_mounted || exit 0
     case $hook in
-    boot)
-        # A boot package was installed or upgraded: renew u-boot.itb and boot.scr on the
-        # card, if the flash already holds its HPS image.
-        [ -n "$(boot_names)" ] || exit 0
-        if ! flash_handed_over; then
-            echo "de25-fpga: U-Boot on the SD card is left as it is until the board is reflashed."
-            exit 0
-        fi
-        b=$(flash_boot)
-        if [ -z "$b" ]; then
-            cat <<EOF
-de25-fpga: this boot package takes effect when the board is reflashed:
-    sudo de25-fpga flash-write
+    u-boot)
+        # The U-Boot package was installed or upgraded: put its u-boot.itb and boot.scr on
+        # the card. They work on whatever the flash holds.
+        [ -f "$uboot_dir/u-boot.itb" ] && [ -f "$uboot_dir/boot.scr" ] || exit 0
+        card_matches && exit 0
+        card_put
+        echo "de25-fpga: U-Boot on the SD card has been updated and is used from the next boot."
+        ;;
+    hps-image)
+        # An HPS image package was installed or upgraded. Nothing is written; if the board
+        # runs a core for this HPS image and the flash does not hold it as installed, say how
+        # it is put into effect.
+        [ -n "$arg" ] && [ -f "$(boot_dir "$arg")/hps.rpd" ] || exit 0
+        flash_handed_over && [ -r "$mtd" ] || exit 0
+        [ "$(running_boot)" = "$arg" ] || exit 0
+        flash_holds "$(boot_dir "$arg")/hps.rpd" && exit 0
+        cat <<EOF
+de25-fpga: this HPS image takes effect when the board is reflashed:
+    sudo de25-fpga flash-write $arg
 Until then the board keeps booting as it does now.
 EOF
-        elif card_matches "$b"; then
-            :
-        else
-            card_put "$b"
-            echo "de25-fpga: U-Boot on the SD card has been updated and is used from the next boot."
-        fi
         ;;
     core-configure)
         # A core package was installed or upgraded: if it is the selected core, put the new

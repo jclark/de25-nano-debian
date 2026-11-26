@@ -85,7 +85,7 @@ sudo reboot
 ```
 
 A new kernel and a new version of the selected core take effect at that reboot. The flash is
-never written by an update. If a release has a new boot package that needs the flash
+never written by an update. If a release has a new HPS image that needs the flash
 written, the installation says so, and `sudo de25-fpga flash-write` does it when you choose; the
 release notes say when that is the case. Debian's own packages are updated in the usual way,
 with `sudo apt update` and `sudo apt upgrade`.

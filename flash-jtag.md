@@ -68,7 +68,7 @@ its programming cables).
    sudo reboot
    ```
 
-   If the file written was the one of the boot package installed on the card, `select` sees
+   If the file written was the HPS image installed on the card, `select` sees
    that the flash holds what the core needs and writes nothing. If it was another build, it
    offers to write the flash with the installed one.
 

@@ -83,7 +83,7 @@ out/fpga/example/fpga.rbf: work/fpga/example.sources $(SPL)
 	@test -s $@ && touch $@
 IMAGE := out/sdimage/de25-nano.img
 else
-# The scripts of Tasks P and I see NOFPGA too, and leave the boot package and the core out
+# The scripts of Tasks P and I see NOFPGA too, and leave the HPS image and the core out
 # even when an earlier build left them in out/.
 export NOFPGA
 FPGA :=

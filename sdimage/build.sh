@@ -4,9 +4,9 @@
 # Usage: sdimage/build.sh
 # Output: out/sdimage/de25-nano.img          the complete image, for any board
 #     or: out/sdimage/de25-nano-nofpga.img   when Task F has not been built: the same image
-#                                            without the boot package and the base core
-# Needs: out/kernel (Task K) and out/packages (Task P); for the image without Task F also
-#        out/u-boot (Task B). Docker; on a host that is not arm64, qemu-user binfmt for aarch64.
+#                                            without the HPS image and the base core
+# Needs: out/kernel (Task K) and out/packages (Task P). Docker; on a host that is not arm64,
+#        qemu-user binfmt for aarch64.
 #
 # Settings, as environment variables, all optional. Without them the image is the same for
 # everybody, and the first boot sets up what differs (see sdimage/README.md):
@@ -20,22 +20,21 @@ fail() { echo "sdimage/build.sh: $*" >&2; exit 1; }
 
 in=$top/work/sdimage-input; out=$top/out/sdimage
 rm -rf "$in"; mkdir -p "$in" "$out"
-need() { [ -f "$1" ] || fail "no $1: build $2 first"; }
 deb=$(ls "$top"/out/kernel/linux-image-*_arm64.deb 2>/dev/null | head -n 1)
 [ -n "$deb" ] || fail "no kernel package in $top/out/kernel: build Task K (kernel/build.sh) first"
 tools=$(ls "$top"/out/packages/de25-nano-fpga-tools_*.deb 2>/dev/null | head -n 1)
 [ -n "$tools" ] || fail "no de25-nano-fpga-tools package in $top/out/packages: build Task P (packages/build.sh) first"
-cp "$deb" "$tools" "$in/"
+uboot=$(ls "$top"/out/packages/de25-nano-u-boot_*.deb 2>/dev/null | head -n 1)
+[ -n "$uboot" ] || fail "no de25-nano-u-boot package in $top/out/packages: build Task P (packages/build.sh) first"
+cp "$deb" "$tools" "$uboot" "$in/"
 name=de25-nano.img
-boot=$(ls "$top"/out/packages/de25-nano-boot-*.deb 2>/dev/null | head -n 1)
+hps=$(ls "$top"/out/packages/de25-nano-hps-image-*.deb 2>/dev/null | head -n 1)
 core=$(ls "$top"/out/packages/de25-nano-core-base_*.deb 2>/dev/null | head -n 1)
-if [ -z "${NOFPGA:-}" ] && [ -n "$boot" ] && [ -n "$core" ]; then
-    cp "$boot" "$core" "$in/"
+if [ -z "${NOFPGA:-}" ] && [ -n "$hps" ] && [ -n "$core" ]; then
+    cp "$hps" "$core" "$in/"
 else
     name=de25-nano-nofpga.img
-    echo "sdimage/build.sh: without the boot and core packages (NOFPGA is set, or they are not in out/packages): building $name"
-    need "$top/out/u-boot/u-boot.itb" "Task B (u-boot/build.sh)"
-    cp "$top/out/u-boot/u-boot.itb" "$top/packages/boot/boot.cmd" "$in/"
+    echo "sdimage/build.sh: without the HPS image and core packages (NOFPGA is set, or they are not in out/packages): building $name"
 fi
 if [ -n "${SSH_KEYS:-}" ]; then
     [ -s "$SSH_KEYS" ] || fail "SSH_KEYS=$SSH_KEYS is missing or empty"

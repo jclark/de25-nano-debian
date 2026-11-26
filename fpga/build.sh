@@ -89,8 +89,8 @@ sof=$design/output_files/baseline_a55.sof
 [ -f "$sof" ] || fail "the compile did not produce $sof"
 
 # 3. Overlay: independent of the compile. The base's, which reads the video block's source,
-# then the derived design's fragments, then the names of the core and of the boot package
-# whose HPS image it loads on.
+# then the derived design's fragments, then the names of the core and of the HPS image it
+# loads on.
 # shellcheck disable=SC2046
 (cd "$top" && "$top/fpga/overlay/build.sh" "$out/fpga.dtbo" "$name" "$boot" \
     $([ -z "$core" ] || ls "$core"/overlay/*.dtso 2>/dev/null))

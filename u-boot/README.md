@@ -2,7 +2,8 @@
 
 ```mermaid
 flowchart LR
-  s1(["terasic/arm-trusted-firmware"]) --> a["Build TF-A"] --> b[/"bl31.bin"/] --> c["Build U-Boot"]
+  s1(["altera-fpga/arm-trusted-firmware"]) --> a["Build TF-A"] --> b[/"bl31.bin"/] --> c["Build U-Boot"]
+  s4(["tf-a-cmd-desc-wrap.patch"]) --> a
   s2(["terasic/u-boot-socfpga"]) --> c
   s3(["de25-nano.fragment,<br/>qspi-flash.patch"]) --> c
   c --> o1[/"u-boot.itb"/]
@@ -13,7 +14,7 @@ flowchart LR
 
 | File | What it is | Where it goes |
 |---|---|---|
-| `out/u-boot/u-boot.itb` | U-Boot, TF-A's `bl31.bin` and U-Boot's own device tree in one file | The boot package, by Task P, and from there the FAT partition of the SD card. The SPL in the flash loads it. |
+| `out/u-boot/u-boot.itb` | U-Boot, TF-A's `bl31.bin` and U-Boot's own device tree in one file | The package `de25-nano-u-boot`, by Task P, and from there the FAT partition of the SD card. The SPL in the flash loads it. |
 | `out/u-boot/u-boot-spl-dtb.hex` | U-Boot's first stage, the SPL | Into the HPS image for the flash, by Task F. Not used for stage 1: a factory board already has this SPL in its flash. |
 
 ## What it needs first
@@ -31,8 +32,24 @@ its own toolchain name and the SPL came out a different size.
 
 ## Source
 
-- TF-A: `https://github.com/terasic/arm-trusted-firmware`, branch `de25-nano-v2.12.0`, commit
-  `580dcb5c4e10`, unchanged.
+- TF-A: `https://github.com/altera-fpga/arm-trusted-firmware`, branch `socfpga_v2.15.0`,
+  commit `09c4dc662881`, built with `SOCFPGA_UART_CONFIG=1` and with
+  `tf-a-cmd-desc-wrap.patch`. Only its BL31 is used: it stays resident at EL3, and Linux and
+  U-Boot reach the chip's Secure Device Manager (SDM) through it.
+  - Up to release 0.2 this was Terasic's `de25-nano-v2.12.0` (`580dcb5c4e10`). Its BL31
+    answers the mainline kernel's service layer wrongly: a poll of a request the SDM has not
+    finished returns an error, so the kernel reuses that request's job ID and every reading of
+    the SDM's voltage and temperature sensors (`socfpga_hwmon`) is the previous channel's;
+    and FPGA configuration and sensor reads take each other's replies, after which a soft
+    reboot hangs until a power cycle. Both are fixed in Altera's tree. Found by nixos-fpga
+    (`https://github.com/A-H-Technology/nixos-fpga`, `terasic/de25-nano/README.md`, "BL31");
+    the shifted readings were seen on a board here too.
+  - `SOCFPGA_UART_CONFIG=1`: the board's console is UART1. Terasic's tree has that fixed;
+    Altera's defaults to UART0, which is held in reset, and BL31 then hangs silently.
+  - `tf-a-cmd-desc-wrap.patch`, from nixos-fpga (MIT; the notice is in the file): BL31's
+    search for a free command descriptor never wraps around, so once a scan finds the last
+    two slots busy every later SDM request fails until a reboot. Still in Altera's and
+    upstream TF-A.
 - U-Boot: `https://github.com/terasic/u-boot-socfpga`, branch `de25-nano-v2025.01`, commit
   `d0f8813fd6bf`. It is U-Boot 2025.01 with Altera's and Terasic's additions.
 - Added here: `de25-nano.fragment`, merged into Terasic's `socfpga_agilex5_de25_nano_defconfig`. Its

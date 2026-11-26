@@ -1,4 +1,5 @@
 # Versions of the packages built here. packages/README.md says when each is raised.
-TOOLS_VERSION=0.2
-BOOT_VERSION=0.2
-CORE_BASE_VERSION=0.2
+TOOLS_VERSION=0.3
+UBOOT_VERSION=0.3
+HPS_IMAGE_VERSION=0.2
+CORE_BASE_VERSION=0.3

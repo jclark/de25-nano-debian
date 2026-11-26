@@ -86,8 +86,8 @@ flowchart LR
   kpkg[/"kernel package"/]
   rbf[/"core image and overlay<br/>fpga.rbf, fpga.dtbo"/]
   rpd[/"HPS image<br/>hps.rpd"/]
-  tools[/"de25-nano-fpga-tools"/]
-  bpkg[/"de25-nano-boot-base"/]
+  tools[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot"/]
+  bpkg[/"de25-nano-hps-image-base"/]
   cpkg[/"de25-nano-core-base"/]
   img[/"de25-nano.img"/]
   wc[/"Write the card"\]
@@ -111,7 +111,7 @@ flowchart LR
 | B | U-Boot, with TF-A | `u-boot.itb` for the card; the SPL for the HPS image | nothing | Docker | [u-boot/README.md](u-boot/README.md) |
 | K | Kernel | the kernel as a Debian package: kernel, modules and device trees | nothing | Docker | [kernel/README.md](kernel/README.md) |
 | F | FPGA design | the core image `fpga.rbf`, its overlay `fpga.dtbo`, and the HPS image for the flash | the SPL from Task B, for its last step | Quartus Pro 26.3 | [fpga/README.md](fpga/README.md) |
-| P | Packages | `de25-nano-fpga-tools`, `de25-nano-boot-base`, `de25-nano-core-base` | Task B and Task F for the last two | Docker | [packages/README.md](packages/README.md) |
+| P | Packages | `de25-nano-fpga-tools`, `de25-nano-u-boot`, `de25-nano-hps-image-base`, `de25-nano-core-base` | Task B for the second, Task F for the last two | Docker | [packages/README.md](packages/README.md) |
 | I | SD card image | the card image, one for both stages | Tasks K and P | Docker, qemu-user | [sdimage/README.md](sdimage/README.md) |
 
 The results are `out/sdimage/de25-nano.img`, and the packages in `out/kernel/` and
@@ -166,9 +166,9 @@ packages/build.sh   # Task P, seconds
 sdimage/build.sh    # Task I, five to ten minutes
 ```
 
-For stage 1 alone, Task F can be left out. Task P then makes only `de25-nano-fpga-tools`,
-and Task I makes `de25-nano-nofpga.img`, the same image without the boot package and the
-core.
+For stage 1 alone, Task F can be left out. Task P then makes only `de25-nano-fpga-tools`
+and `de25-nano-u-boot`, and Task I makes `de25-nano-nofpga.img`, the same image without the
+HPS image and the core.
 
 Each script fetches the sources it needs into `work/` and leaves its results in `out/`. Both
 directories are created in this repository and are not in git.
@@ -201,7 +201,7 @@ systemctl --failed              # nothing
 and in stage 2 also:
 
 ```
-sudo de25-fpga status           # the flash holding the HPS image of de25-nano-boot-base,
+sudo de25-fpga status           # the flash holding the HPS image of de25-nano-hps-image-base,
                                 # the core base selected and running
 ls /dev/ttyS1                   # UART0 on the header
 sudo dmesg | grep simple-framebuffer

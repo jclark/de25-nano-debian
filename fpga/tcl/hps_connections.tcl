@@ -1,6 +1,6 @@
 # SoC-to-FPGA connections added to Altera's design. These are the SoC settings that the HPS
 # image (phase 1, in the flash) fixes: a core image loads only on an HPS image with the same
-# settings. They are the settings of the boot package named in fpga/BOOT_NAME, and
+# settings. They are the settings of the HPS image named in fpga/BOOT_NAME, and
 # fpga/hps-settings.txt records them; apply.sh fails when they no longer agree.
 #   EMAC0 PTP signals; UART0; I2C0 (the bus of the HDMI transmitter and the fan controller);
 #   I2C_EMAC0 and SPI master 0 (header JP1); I2C_EMAC1 and SPI master 1 (header JP2);

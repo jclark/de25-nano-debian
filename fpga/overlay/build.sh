@@ -4,8 +4,8 @@
 # Usage, from anywhere:  fpga/overlay/build.sh [OUT [NAME BOOT [FRAGMENT.dtso...]]]
 #   OUT       the overlay (default out/fpga/base/fpga.dtbo at the top of the repository)
 #   NAME      the core's name (default base)
-#   BOOT      the name of the boot package whose HPS image the core loads on (default: the
-#             name in fpga/BOOT_NAME)
+#   BOOT      the name of the HPS image the core loads on (default: the name in
+#             fpga/BOOT_NAME)
 #   FRAGMENT  a derived design's device tree source, added after the base's
 #
 # The overlay is the base's template, the fragments, and two properties in /chosen that tell

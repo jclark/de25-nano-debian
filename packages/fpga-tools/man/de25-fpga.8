@@ -14,7 +14,7 @@ de25-fpga \- manage the configuration of the DE25-Nano's FPGA
 .br
 .B de25-fpga flash-write
 .RB [ \-\-yes ]
-.RI [ boot ]
+.RI [ hps-image ]
 .br
 .B de25-fpga flash-restore
 .RB [ \-\-yes ]
@@ -38,20 +38,21 @@ Several cores can be installed side by side, each from a package named
 One of them, or none, is
 .I selected
 to be loaded at boot.
-A core loads only on the HPS image it was built for, which comes in a
-.I boot package
-named
-.BI de25-nano-boot- boot\fR,
-together with the
+A core loads only on the HPS image it was built for, which comes in a package named
+.BI de25-nano-hps-image- hps-image\fR;
+each core names the HPS image it needs.
+U-Boot itself,
 .B u-boot.itb
-and
-.B boot.scr
-that belong to it; each core names the boot package it needs.
+with the script it runs,
+.BR boot.scr ,
+comes in the package
+.B de25-nano-u-boot
+and works whatever the flash holds.
 If the chip refuses a core, Linux still starts, without it, but the board then cannot
 restart until its power has been unplugged and plugged in again.
 .PP
 .B de25-fpga
-keeps the two in step.
+keeps the flash and the selected core in step.
 Selecting a core is the ordinary thing to do with it.
 When the flash does not hold what the core needs, the board has to be
 .IR reflashed :
@@ -81,7 +82,7 @@ Show what the flash holds, whether
 .B u-boot.itb
 and
 .B boot.scr
-on the card are those of an installed boot package, whether a reflash is waiting for the
+on the card are those of the installed U-Boot package, whether a reflash is waiting for the
 next boot or the last one failed, the saved flash contents on the card, the selected core
 and the running core.
 If a core was selected but is not running, say why, as far as can be told.
@@ -89,7 +90,7 @@ What the flash holds is shown only to root, who alone can read it.
 .TP
 .B list
 List the installed cores, one a line: the name, whether it is selected and whether it is
-running, and the boot package it needs.
+running, and the HPS image it needs.
 .TP
 .BI select " name"
 Load the core
@@ -97,43 +98,38 @@ Load the core
 from the next boot on.
 .IP
 If the board does not need reflashing for this core, that is all.
-It does not when the core now running needs the same boot package, or when the flash
-holds the HPS image of that boot package as installed, or, on a board with the factory
-flash contents, when a reflash with that HPS image is already waiting for the next boot.
+It does not when the core now running needs the same HPS image, or when the flash holds
+that HPS image as installed, or, on a board with the factory flash contents, when a reflash
+with that HPS image is already waiting for the next boot.
 The running core is no guide once the board has been reflashed and not yet restarted.
 .IP
 Otherwise the command says that the board needs to be reflashed, and asks.
 On a no it changes nothing.
 On a yes, where Linux can write the flash, it deselects the core selected until then,
-reflashes the board, puts the boot package's
+reflashes the board and puts the new core in place; if the reflash fails, no core is left
+selected.
+On a board with the factory flash contents it puts the core in place, makes sure the
+installed
 .B u-boot.itb
 and
 .B boot.scr
-on the card, and puts the new core in place; if the reflash fails, no core is left
-selected.
-On a board with the factory flash contents it puts the core and those two files in place
-and leaves the reflash for U-Boot to carry out at the next boot.
+are on the card, and leaves the reflash for U-Boot to carry out at the next boot.
 .TP
 .B disable
 Load no core from the next boot on.
 A reflash that was waiting for the next boot is withdrawn.
 .TP
-.BR flash-write " [\fIboot\fR]"
-Write the HPS image of the boot package
-.I boot
-to the flash, and put its
-.B u-boot.itb
-and
-.B boot.scr
-on the card, without choosing a core: reflash the board.
-.I boot
-may be left out when one boot package is installed.
-This is for bringing a board to a newer build of the boot package.
+.BR flash-write " [\fIhps-image\fR]"
+Write the HPS image
+.I hps-image
+to the flash without choosing a core: reflash the board.
+.I hps-image
+may be left out when one is installed.
+This is for bringing a board to a newer build of its HPS image.
 It says what it will do and asks first.
-If the flash already holds exactly that HPS image, the board is not reflashed and only
-the two files on the card are renewed.
+If the flash already holds exactly that HPS image, the board is not reflashed.
 A selected core that is not known to load on the HPS image being written is deselected:
-one that needs another boot package, or one that was put on the card by other means.
+one that needs another HPS image, or one that was put on the card by other means.
 .TP
 .BR flash-restore " [\fIfile\fR]"
 Reflash the board with saved flash contents, from Linux, and stop a core being loaded at
@@ -150,17 +146,21 @@ Do not ask before reflashing the board.
 .SH UPGRADES
 When the package of the selected core is upgraded, the new core image is put in place by
 itself and is loaded at the next boot, as a new kernel is.
-If the new version needs a different boot package, the card keeps the version it has, and
+If the new version needs a different HPS image, the card keeps the version it has, and
 the upgrade says what to do.
 Removing the package of the selected core has the effect of
 .BR disable .
 .PP
-When a boot package is upgraded and the flash holds exactly the new package's HPS image,
+When
+.B de25-nano-u-boot
+is installed or upgraded,
 .B u-boot.itb
 and
 .B boot.scr
-on the card are renewed and take effect at the next boot.
-If the HPS image has changed, nothing happens until the board is reflashed with
+on the card are renewed and take effect at the next boot; the U-Boot that was there is
+kept as
+.BR u-boot-previous.itb .
+When an HPS image package is upgraded, nothing happens until the board is reflashed with
 .BR flash-write .
 .SH WITHOUT A CORE
 Without a core the board has its serial console and Ethernet, with the Ethernet PTP
@@ -176,12 +176,14 @@ the core image;
 .BR fpga.dtbo ,
 its device tree overlay, which tells Linux what the core adds;
 .BR boot ,
-the name of the boot package it needs.
+the name of the HPS image it needs.
 .TP
-.BI /usr/lib/de25-nano/boot/ boot /
-A boot package:
+.BI /usr/lib/de25-nano/hps-image/ hps-image /
+An HPS image:
 .BR hps.rpd ,
-the HPS image, as raw bytes from the start of the flash;
+as raw bytes from the start of the flash.
+.TP
+.I /usr/lib/de25-nano/u-boot/
 .BR u-boot.itb ,
 U-Boot with TF-A, which the SPL loads from the card;
 .BR boot.scr ,
@@ -233,7 +235,7 @@ The first command says that the board needs to be reflashed, and asks.
 After the reboot, watch the LED; when it is steady on, unplug the power and plug it in
 again.
 .PP
-Changing to another installed core that needs the same boot package:
+Changing to another installed core that needs the same HPS image:
 .PP
 .nf
 .RS

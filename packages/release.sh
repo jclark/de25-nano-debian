@@ -6,7 +6,7 @@
 #   de25-nano-<version>.img.xz                the card image
 #   linux-image-..._arm64.deb                 the kernel package
 #   de25-nano-*.deb                           the packages of Task P
-#   de25-nano-boot-<name>_<v>.hps.jic         the HPS image for Altera's programmer (flash-jtag.md)
+#   de25-nano-hps-image-<name>_<v>.hps.jic    the HPS image for Altera's programmer (flash-jtag.md)
 #   config-<release>, Module.symvers-<release>   for building a module for this kernel
 #   SHA256SUMS
 # NOTES.md, the text of the release, is written by hand; one that is already there is kept.
@@ -32,9 +32,10 @@ done
 xz -T0 -9 -c "$img" > "$out/de25-nano-$version.img.xz"
 # The packages of this release, by name: nothing else that happens to be in out/packages.
 cp "$kdeb" "$top/out/packages/de25-nano-fpga-tools_${TOOLS_VERSION}_all.deb" \
-    "$top/out/packages/de25-nano-boot-${boot}_${BOOT_VERSION}_arm64.deb" \
+    "$top/out/packages/de25-nano-u-boot_${UBOOT_VERSION}_arm64.deb" \
+    "$top/out/packages/de25-nano-hps-image-${boot}_${HPS_IMAGE_VERSION}_arm64.deb" \
     "$top/out/packages/de25-nano-core-base_${CORE_BASE_VERSION}_arm64.deb" "$out/"
-cp "$top/out/packages/de25-nano-boot-${boot}_$BOOT_VERSION.hps.jic" "$out/"
+cp "$top/out/packages/de25-nano-hps-image-${boot}_$HPS_IMAGE_VERSION.hps.jic" "$out/"
 cp "$top/out/kernel/config" "$out/config-$krel"
 cp "$top/out/kernel/Module.symvers" "$out/Module.symvers-$krel"
 (cd "$out" && sha256sum -- *.xz *.deb *.jic config-* Module.symvers-* > SHA256SUMS)
