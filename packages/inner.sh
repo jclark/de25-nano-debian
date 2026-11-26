@@ -16,6 +16,15 @@ home=https://github.com/jclark/de25-nano-debian
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 chmod 755 "$stage"; mkdir -p "$stage/DEBIAN"
 
+installed_size() {  # in KiB, as dpkg-gencontrol counts it: a file or symlink is its size
+    # rounded up to a whole KiB, each hard-linked file once; anything else (a directory) is 1.
+    # Not "du", which counts the blocks of the file system the staging directory is on. The
+    # control file is left out: it is being written, and dpkg-gencontrol counts before it is.
+    find "$stage" ! -path "$stage/DEBIAN/control" -printf '%y %s %i %n\n' | awk '
+        $1 == "f" || $1 == "l" { if (!($3 in seen)) t += int(($2 + 1023) / 1024); if ($4 > 1) seen[$3] = 1; next }
+        { t += 1 }
+        END { print t }'
+}
 control() {   # control PACKAGE VERSION ARCH DEPENDS SYNOPSIS; the long description on stdin
     # EXTRA_FIELDS, in the environment: more lines for the control file (Provides, ...)
     {
@@ -23,7 +32,7 @@ control() {   # control PACKAGE VERSION ARCH DEPENDS SYNOPSIS; the long descript
         echo "Version: $2"
         echo "Architecture: $3"
         echo "Maintainer: $maint"
-        echo "Installed-Size: $(du -sk --exclude=DEBIAN "$stage" | cut -f1)"
+        echo "Installed-Size: $(installed_size)"
         [ -z "$4" ] || echo "Depends: $4"
         [ -z "${EXTRA_FIELDS:-}" ] || printf '%s\n' "$EXTRA_FIELDS"
         echo "Section: admin"

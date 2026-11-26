@@ -89,6 +89,7 @@ them on the machine, Docker: the packages are then made in the container of Task
 | `archive-keyring/de25-nano-archive.asc`, `de25-nano.sources` | The APT archive's public key and its APT source |
 | `VERSIONS` | The packages' versions |
 | `release.sh` | Collects the files of a release |
+| `check-versions.sh` | Checks that a package whose sources have changed since the last release has a new version |
 | `apt-archive.sh`, `../.github/workflows/apt-archive.yml` | The APT archive, made from a release's packages |
 | `build.sh`, `inner.sh`, `mkdeb-core` | The build: the packages are put together with `dpkg-deb` from files that are already built |
 
@@ -103,6 +104,13 @@ them on the machine, Docker: the packages are then made in the container of Task
 | `KEYRING_VERSION` | anything in `archive-keyring/` changes: a new key, a subkey's new expiry date |
 
 `linux-image-de25-nano` has no entry: its version comes from the kernel's.
+
+`check-versions.sh` checks the rule against the previous release: for each package but the
+HPS image, if its sources differ from those of the newest release tag, including changes
+not yet committed, its version must be higher than it was there. Its sources are its own
+files (above), and `inner.sh` and `LICENSE` for all of them. `release.sh` runs it first and
+stops if it fails. The HPS image is left out because its version follows the SoC settings,
+the SPL and the Quartus version, not every change under `fpga/`.
 
 The HPS image package is kept from one release to the next for as long as
 `HPS_IMAGE_VERSION` stands. A recompile of the FPGA design gives an HPS image that differs in

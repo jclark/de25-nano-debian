@@ -11,13 +11,17 @@
 #   SHA256SUMS
 # NOTES.md, the text of the release, is written by hand; one that is already there is kept.
 #
-# The files are the ones the image was made from: run it after "make test".
+# The files are the ones the image was made from: run it after "make test". It stops first if
+# a package's sources have changed since the previous release and its version has not
+# (packages/check-versions.sh).
 set -eu
 top=$(cd "$(dirname "$0")/.." && pwd)
 fail() { echo "packages/release.sh: $*" >&2; exit 1; }
-[ $# -eq 1 ] || { sed -n '2,14p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,16p' "$0"; exit 2; }
 version=$1
 case $version in v[0-9]*) ;; *) fail "the version is written as in the tag: v0.2" ;; esac
+# Every package whose sources have changed since the previous release has a new version.
+VERSION=$version sh "$top/packages/check-versions.sh" || exit 1
 img=$top/out/sdimage/de25-nano.img
 [ -f "$img" ] || fail "no $img"
 kdeb=$(ls "$top"/out/kernel/linux-image-*_arm64.deb | head -n 1)
