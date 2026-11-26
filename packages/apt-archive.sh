@@ -9,7 +9,8 @@
 #             dists/trixie/main/binary-arm64/Packages, Packages.gz, Packages.xz
 #             dists/trixie/Release, and with --sign InRelease and Release.gpg
 #             de25-nano-archive.asc   the public key, if packages/archive-keyring has it
-#             index.html              how to use the archive
+#             index.html              how to use the archive, and the packages in it
+#             */index.html            what each directory holds: Pages lists none itself
 #   --sign  sign Release with the one secret key that gpg has ($GNUPGHOME), then check both
 #           signatures against packages/archive-keyring/de25-nano-archive.asc, or the file
 #           named by PUBLIC_KEY
@@ -19,7 +20,7 @@ top=$(cd "$(dirname "$0")/.." && pwd)
 fail() { echo "packages/apt-archive.sh: $*" >&2; exit 1; }
 sign=no
 [ "${1:-}" = --sign ] && { sign=yes; shift; }
-[ $# -eq 2 ] || { sed -n '2,16p' "$0"; exit 2; }
+[ $# -eq 2 ] || { sed -n '2,17p' "$0"; exit 2; }
 debs=$(cd "$1" && pwd); out=$2
 suite=trixie
 url=https://jclark.github.io/de25-nano-debian/
@@ -89,8 +90,41 @@ sudo apt install linux-image-de25-nano
 sudo apt full-upgrade</pre>
 <p>The source: <code>$url $suite main</code>, signed with
 <a href="de25-nano-archive.asc">this key</a>.</p>
-<p><a href="dists/$suite/main/binary-arm64/Packages">The packages in it</a>.</p>
+<h2>The packages</h2>
+<table>
+<tr><th>Package</th><th>Version</th><th>Size</th></tr>
+$(awk '
+    function row() {
+        size = z >= 1e6 ? sprintf("%.1f MB", z / 1e6) : sprintf("%d KB", int((z + 999) / 1000))
+        printf "<tr><td><a href=\"%s\">%s</a></td><td>%s</td><td>%s</td></tr>\n", f, p, v, size
+    }
+    /^Package: / { p = $2 } /^Version: / { v = $2 } /^Filename: / { f = $2 } /^Size: / { z = $2 }
+    /^$/ && p != "" { row(); p = "" }
+    END { if (p != "") row() }' "$p")
+</table>
+<p>All the files: <a href="dists/">dists/</a>, <a href="pool/">pool/</a>.</p>
 </html>
 EOF
+# GitHub Pages lists no directory by itself: each one gets an index.html naming what is in
+# it. They are written after Release, so it does not name them.
+find . -mindepth 1 -type d | sort | while read -r d; do
+    d=${d#./}
+    {
+        printf '<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n'
+        printf '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        printf '<title>%s/</title>\n<h1>%s/</h1>\n<ul>\n<li><a href="../">../</a></li>\n' "$d" "$d"
+        for e in "$d"/*; do
+            e=${e##*/}
+            case $e in index.html|index.html.tmp) continue ;; esac
+            if [ -d "$d/$e" ]; then
+                printf '<li><a href="%s/">%s/</a></li>\n' "$e" "$e"
+            else
+                printf '<li><a href="%s">%s</a> (%s bytes)</li>\n' "$e" "$e" "$(stat -c %s "$d/$e")"
+            fi
+        done
+        printf '</ul>\n</html>\n'
+    } > "$d/index.html.tmp"
+    mv "$d/index.html.tmp" "$d/index.html"
+done
 echo "packages/apt-archive.sh: $n packages, $(du -sh . | cut -f1) in $out"
 grep -E '^(Package|Version):' "$p" | paste - - | sed 's/^/    /'
