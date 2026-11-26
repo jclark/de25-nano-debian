@@ -96,14 +96,23 @@ One command, `de25-fpga`, looks after all of it (`man de25-fpga`). What a person
 a core running; the flash is something the core needs. So the ordinary command is
 `de25-fpga select <core>`, and the flash follows from it.
 
-Linux has no way to ask the flash what its SoC settings are. `select` takes a core to fit
-when one of these holds:
+The chip compares two 32-byte values before it loads a core: the *HPS IO hash* in the core
+image and the one in the HPS image in the flash (the value `quartus_pfg -i` prints as "HPS
+IO hash"; found by [cramt/agilex5-re](https://github.com/cramt/agilex5-re)). They are at
+fixed places: in a core image, at +0x374 in its IO section, which follows the CMF section
+(whose size is at 0x408); in an HPS image as the flash holds it, at +0x348 in the HPIO
+section at 0x200000. Terasic's factory contents have an IO section there instead, so no
+core of ours loads on them. `de25-fpga` reads both. `select` takes a core to fit when:
 
-- the core now running was built for the same HPS image: a running core is proof of what
-  the flash holds. Linux knows which core is running from two properties its overlay puts
-  in the device tree, `/chosen/de25-nano,core` and `/chosen/de25-nano,boot`;
-- the flash holds, byte for byte, that HPS image as installed;
-- a flash write of that HPS image is waiting for the next boot.
+- Linux has the flash, and the flash's HPS IO hash is the core's. What the flash holds is
+  what the chip reads at the next power-on, so this holds even straight after a flash
+  write;
+- or, on a board with the factory contents, a flash write of an HPS image with the core's
+  hash is waiting for the next boot.
+
+When the core does not fit, the HPS image to write is the installed one with the core's hash.
+Overlays still put the core's name in the device tree, `/chosen/de25-nano,core`, for
+`status`.
 
 If none holds, `select` says that the flash has to be written with the HPS image the core
 needs, and asks. On a yes the flash is written, or left for U-Boot to write, and the core

@@ -22,17 +22,31 @@ refuse() { # refuse DESCRIPTION -- COMMAND...: it must fail
 }
 blob() { head -c "$2" /dev/urandom > "$1"; }
 lib=$t/usr/lib/de25-nano; fat=$t/boot/firmware; dt=$t/proc/device-tree/chosen
-mkboot() { d=$lib/hps-image/$1; mkdir -p "$d"; blob "$d/hps.rpd" 4096; }
+# Stand-ins with the structure de25-fpga reads (see core_hash and image_hash there): the
+# section magic 0x97566593, the section type, and an HPS IO hash of 32 times one letter.
+at() { printf "$3" | dd of="$1" bs=1 seek=$(($2)) conv=notrunc status=none; }   # at FILE OFFSET BYTES
+magic='\223\145\126\227'
+hash32() { printf "%.0s$1" $(seq 32); }
+mkimage_() {    # mkimage_ FILE LETTER: an HPS image, a new build each time
+    head -c $((0x200400)) /dev/zero > "$1"; blob "$1.r" 4096; dd if="$1.r" of="$1" conv=notrunc status=none; rm "$1.r"
+    at "$1" 0x200000 "$magic"; at "$1" 0x20000c 'HPIO'; at "$1" 0x200348 "$(hash32 "$2")"
+}
+mkrbf() {       # mkrbf FILE LETTER: a core image, a new build each time
+    head -c 8192 /dev/zero > "$1"; blob "$1.r" 1024; dd if="$1.r" of="$1" seek=6 bs=1024 conv=notrunc status=none; rm "$1.r"
+    at "$1" 0x408 '\000\020\000\000'; at "$1" 0x1000 "$magic"; at "$1" 0x100c 'IO\000\000'; at "$1" 0x1374 "$(hash32 "$2")"
+}
+letter() { case $1 in base) echo B ;; other) echo O ;; *) echo X ;; esac; }
+mkboot() { d=$lib/hps-image/$1; mkdir -p "$d"; mkimage_ "$d/hps.rpd" "$(letter "$1")"; }
 u=$lib/u-boot
 mkuboot() { mkdir -p "$u"; blob "$u/u-boot.itb" 512; blob "$u/boot.scr" 128; }
 card_is_uboot() { cmp -s "$u/u-boot.itb" "$fat/u-boot.itb" && cmp -s "$u/boot.scr" "$fat/boot.scr"; }
-mkcore() { d=$lib/core/$1; mkdir -p "$d"; blob "$d/fpga.rbf" 2048; blob "$d/fpga.dtbo" 256; echo "$2" > "$d/boot"; }
+mkcore() { d=$lib/core/$1; mkdir -p "$d"; mkrbf "$d/fpga.rbf" "$(letter "$2")"; blob "$d/fpga.dtbo" 256; echo "$2" > "$d/boot"; }
 running() { mkdir -p "$dt"; printf '%s\0' "$1" > "$dt/de25-nano,core"; printf '%s\0' "$2" > "$dt/de25-nano,boot"; }
 not_running() { rm -rf "$t/proc/device-tree"; }
 r=0
 reboot_() { r=$((r + 1)); echo "boot-$r" > "$t/proc/sys/kernel/random/boot_id"; rm -rf "$t/run"; }
 selected() { [ -f "$fat/fpga.rbf" ] && cmp -s "$lib/core/$1/fpga.rbf" "$fat/fpga.rbf" && cmp -s "$lib/core/$1/fpga.dtbo" "$t/boot/dtbo/fpga.dtbo" && grep -q "^core=$1\$" "$fat/fpga-core.txt"; }
-flash_is() { cmp -s -n 4096 "$t/dev/mtd0" "$lib/hps-image/$1/hps.rpd"; }
+flash_is() { cmp -s -n "$(stat -c %s "$lib/hps-image/$1/hps.rpd")" "$t/dev/mtd0" "$lib/hps-image/$1/hps.rpd"; }
 crc() { gzip -1 -c "$1" | tail -c 8 | head -c 4 | od -An -tx4 | tr -d ' \n'; }
 mkdir -p "$fat" "$t/boot/dtbo" "$t/dev" "$t/proc/sys/kernel/random"
 reboot_
@@ -66,6 +80,8 @@ head -c 16777216 /dev/zero > "$t/dev/mtd0"; dd if="$lib/hps-image/base/hps.rpd" 
 reboot_; running base base
 expect "Running core: base" "status with the core running" -- fpga status
 expect "Flash: de25-nano-hps-image-base, as installed" "status: the flash" -- fpga status
+expect "HPS IO hash: $(printf '42%.0s' $(seq 32))" "status: the flash's HPS IO hash" -- fpga status
+expect "Cores that load on it: base tic $" "status: the cores with that hash" -- fpga status
 expect "U-Boot on the SD card: de25-nano-u-boot, as installed" "status: U-Boot on the card" -- fpga status
 expect "base .*selected, running" "list" -- fpga list
 [ -z "$(fpga hook hps-image base)" ] || bad "the HPS image hook spoke although the flash holds it"
@@ -77,10 +93,10 @@ selected tic || bad "tic not put in place"
 flash_is base || bad "the flash was touched"
 
 echo "# Upgrades"
-blob "$lib/core/tic/fpga.rbf" 2048
+mkrbf "$lib/core/tic/fpga.rbf" B
 expect "the new \"tic\" FPGA core" "an upgrade of the selected core is put in place" -- fpga hook core-configure tic
 selected tic || bad "upgraded tic not put in place"
-blob "$lib/core/base/fpga.rbf" 2048
+mkrbf "$lib/core/base/fpga.rbf" B
 [ -z "$(fpga hook core-configure base)" ] || bad "an upgrade of an unselected core did something"
 ok "an upgrade of an unselected core does nothing"
 cp "$fat/u-boot.itb" "$t/itb-before"; mkuboot
@@ -89,10 +105,10 @@ card_is_uboot || bad "U-Boot not renewed"
 cmp -s "$t/itb-before" "$fat/u-boot-previous.itb" || bad "the U-Boot that was there was not kept"
 [ -z "$(fpga hook u-boot)" ] || bad "the hook said something with U-Boot already current"
 ok "the hook does nothing when U-Boot on the card is current"
-blob "$lib/hps-image/base/hps.rpd" 4096; mkuboot
+mkboot base; mkuboot
 expect "has been updated" "a U-Boot upgrade renews U-Boot whatever the flash holds" -- fpga hook u-boot
 card_is_uboot || bad "U-Boot not renewed although the flash differs"
-expect "another build than the one installed" "status: another build of the same HPS image" -- fpga status
+expect "another build of de25-nano-hps-image-base, with the same HPS IO hash" "status: another build of the same HPS image" -- fpga status
 expect "takes effect when the board is reflashed" "an HPS image upgrade the flash does not hold says so" -- fpga hook hps-image base
 flash_is base && bad "the hook wrote the flash"
 [ -z "$(fpga hook hps-image other)" ] || bad "the hook spoke for an HPS image the board does not run"
@@ -161,10 +177,11 @@ expect "was the selected FPGA core" "removing the selected core's package disabl
 echo "# A card set up by hand, as before release 0.2: a core with no name beside it"
 blob "$fat/fpga.rbf" 2048; blob "$t/boot/dtbo/fpga.dtbo" 256; rm -f "$fat/fpga-core.txt"
 not_running; mkdir -p "$dt/framebuffer@bf000000"
-blob "$t/v6.rpd" 4096; dd if="$t/v6.rpd" of="$t/dev/mtd0" conv=notrunc status=none
+mkimage_ "$t/v6.rpd" V; dd if="$t/v6.rpd" of="$t/dev/mtd0" conv=notrunc status=none
 expect "Selected core: unknown" "status: a selected core without a name" -- fpga status
 expect "Running core: unknown" "status: a running core without a name" -- fpga status
-expect "not an installed HPS image" "status: a flash with other contents" -- fpga status
+expect "an HPS image that is not installed" "status: a flash with other contents" -- fpga status
+expect "Cores that load on it: none installed" "status: no installed core has its hash" -- fpga status
 blob "$fat/write-on-boot.rpd" 64; rm -f "$fat/write-on-boot.txt"
 expect "a stale request" "status: a request file without its text file" -- fpga status
 expect "has been reflashed" "select replaces the core and writes the flash, in one step" -- fpga select --yes base
@@ -175,6 +192,26 @@ blob "$fat/fpga.rbf" 2048; rm -f "$fat/fpga-core.txt"; dd if="$t/v6.rpd" of="$t/
 expect "no core is selected now" "flash-write does not leave a core it cannot vouch for" -- fpga flash-write --yes base
 [ ! -e "$fat/fpga.rbf" ] || bad "the unknown core was left selected"
 rmdir "$dt/framebuffer@bf000000"
+
+echo "# The HPS IO hash decides"
+reboot_; not_running; fpga disable >/dev/null
+dd if="$lib/hps-image/base/hps.rpd" of="$t/dev/mtd0" conv=notrunc status=none
+mkcore late base; mkrbf "$lib/core/late/fpga.rbf" B
+expect "does not need reflashing" "a core with the flash's hash fits, with nothing running" -- fpga select late
+mkcore stray base; mkrbf "$lib/core/stray/fpga.rbf" O
+expect "needs to be reflashed" "a core named for base but carrying other's hash does not fit" -- sh -c "echo n | sh '$here/de25-fpga' select stray"
+expect "has been reflashed" "and the HPS image written is the one with its hash" -- fpga select --yes stray
+flash_is other || bad "the image with the core's hash was not written"
+mkcore lost base; mkrbf "$lib/core/lost/fpga.rbf" Z
+refuse "a core whose hash no installed HPS image has is refused" -- fpga select --yes lost
+mkcore broken base; blob "$lib/core/broken/fpga.rbf" 8192
+refuse "a core whose hash cannot be read is refused" -- fpga select --yes broken
+head -c 16777216 /dev/zero > "$t/dev/mtd0"; mkimage_ "$t/io.rpd" B; at "$t/io.rpd" 0x20000c 'IO\000\000'
+dd if="$t/io.rpd" of="$t/dev/mtd0" conv=notrunc status=none
+expect "no HPS image (no HPS IO hash)" "status: an FPGA-first image, as the factory contents" -- fpga status
+expect "needs to be reflashed" "and no core fits it" -- sh -c "echo n | sh '$here/de25-fpga' select base"
+rm -rf "$lib/core/late" "$lib/core/stray" "$lib/core/lost" "$lib/core/broken"
+dd if="$lib/hps-image/base/hps.rpd" of="$t/dev/mtd0" conv=notrunc status=none; fpga disable >/dev/null
 
 echo "# Restore"
 refuse "flash-restore refuses a file that is not the whole flash" -- fpga flash-restore --yes

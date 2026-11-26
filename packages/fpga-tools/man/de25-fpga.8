@@ -86,7 +86,8 @@ on the card are those of the installed U-Boot package, whether a reflash is wait
 next boot or the last one failed, the saved flash contents on the card, the selected core
 and the running core.
 If a core was selected but is not running, say why, as far as can be told.
-What the flash holds is shown only to root, who alone can read it.
+What the flash holds is shown only to root, who alone can read it: which installed HPS
+image it is, its HPS IO hash, and the installed cores with that hash, which load on it.
 .TP
 .B list
 List the installed cores, one a line: the name, whether it is selected and whether it is
@@ -98,10 +99,16 @@ Load the core
 from the next boot on.
 .IP
 If the board does not need reflashing for this core, that is all.
-It does not when the core now running needs the same HPS image, or when the flash holds
-that HPS image as installed, or, on a board with the factory flash contents, when a reflash
-with that HPS image is already waiting for the next boot.
-The running core is no guide once the board has been reflashed and not yet restarted.
+The chip loads a core only on an HPS image with the same
+.IR "HPS IO hash" ,
+which both carry (the one
+.B quartus_pfg -i
+prints); the command reads it from the core image and from the flash.
+The board does not need reflashing when the two are the same, or, on a board with the
+factory flash contents, when a reflash with an HPS image of that hash is already waiting for
+the next boot.
+Otherwise the HPS image to write is the installed one with the core's hash; if none has it,
+the command fails and changes nothing.
 .IP
 Otherwise the command says that the board needs to be reflashed, and asks.
 On a no it changes nothing.

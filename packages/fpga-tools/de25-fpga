@@ -29,11 +29,13 @@
 #   /boot/dtbo/fpga.dtbo              the selected core's overlay, where the boot menu finds it
 #   /dev/mtd0                         the flash, when the chip has handed it to the SoC
 #
-# A core image loads only on the HPS image it was built for, and a core that the chip refuses
-# leaves the board unable to restart until its power is cycled. So the flash and the selected
-# core are changed together: "select" puts a core in place only when it can be seen to fit
-# (fits, below), and otherwise has the flash written with what the core needs; "flash-write"
-# deselects a core that does not fit what it writes.
+# A core image loads only on an HPS image with the same HPS IO hash: the chip compares the
+# hash in the core's IO section with the one in the HPS image in the flash, and a core that it
+# refuses leaves the board unable to restart until its power is cycled. Both hashes are read
+# here (core_hash, image_hash, below), and the flash and the selected core are changed
+# together: "select" puts a core in place only when it can be seen to fit (fits, below), and
+# otherwise has the flash written with an installed HPS image that carries the core's hash;
+# "flash-write" deselects a core that does not fit what it writes.
 #
 # A board with the factory flash contents keeps the flash from the SoC: Linux has no
 # /dev/mtd0, and the chip's Secure Device Manager (SDM) must do the writing. There the HPS
@@ -54,9 +56,6 @@ request=$fat/write-on-boot.rpd
 request_txt=$fat/write-on-boot.txt
 failed=$fat/write-on-boot-failed.txt
 selected_txt=$fat/fpga-core.txt
-# Left when the flash is written from Linux, until the next boot: from then until the power
-# cycle the core that is running says nothing about what the flash holds.
-reflashed=$root/run/de25-fpga-reflashed
 flash_bytes=16777216
 yes=no
 
@@ -128,7 +127,6 @@ only_boot() {   # the installed HPS image, when there is exactly one
 # The core that is running: its overlay, which U-Boot applies only when the core image has
 # loaded, carries the core's name and the name of the HPS image it loads on.
 running_core() { [ ! -r "$chosen/de25-nano,core" ] || tr -d '\000' < "$chosen/de25-nano,core"; }
-running_boot() { [ ! -r "$chosen/de25-nano,boot" ] || tr -d '\000' < "$chosen/de25-nano,boot"; }
 # A core is also running when the frame buffer of an overlay without those names is there:
 # that is a core from before release 0.2, or one put on the card by hand.
 unnamed_core_running() {
@@ -154,17 +152,60 @@ pending_boot() { # the HPS image a waiting flash write is for, or nothing
     [ -f "$request" ] || return 0
     sed -n 's/^flash_new_boot=//p' "$request_txt" 2>/dev/null || true
 }
-# fits NAME: can it be seen that a core for that HPS image will load?
+
+# The HPS IO hash (cramt/agilex5-re; "quartus_pfg -i" prints it as "HPS IO hash"). Sections
+# of these files start with the magic 0x97566593, with their size at +8 and their type at
+# +0xC. A core image (.rbf) has the CMF section first, its header at +0x400 and so its size
+# at 0x408, and then the IO section, which holds the HPS IO hash the core needs at +0x374. An
+# HPS image, as the flash holds it, has four copies of the CMF section and then, at 0x200000,
+# the HPIO section, which holds its HPS IO hash at +0x348 (the factory contents, FPGA-first,
+# have an IO section there instead). Each prints 64 hex digits, or nothing.
+section_magic=2539021715    # 0x97566593
+u32_at() { od -v -An -tu4 -j "$2" -N 4 "$1" 2>/dev/null | tr -d ' \n'; }   # little-endian
+hex_at() { od -v -An -tx1 -j "$2" -N "$3" "$1" 2>/dev/null | tr -d ' \n'; }
+core_hash() {   # core_hash FILE
+    [ -r "$1" ] || return 0
+    io=$(u32_at "$1" 1032)              # 0x408
+    case $io in ''|*[!0-9]*) return 0 ;; esac
+    [ "$(u32_at "$1" "$io")" = "$section_magic" ] || return 0
+    [ "$(hex_at "$1" $((io + 12)) 4)" = 494f0000 ] || return 0     # "IO"
+    h=$(hex_at "$1" $((io + 884)) 32)   # +0x374
+    [ ${#h} -eq 64 ] && echo "$h"
+    return 0
+}
+image_hash() {  # image_hash FILE
+    [ -r "$1" ] || return 0
+    [ "$(u32_at "$1" 2097152)" = "$section_magic" ] || return 0   # 0x200000
+    [ "$(hex_at "$1" 2097164 4)" = 4850494f ] || return 0          # "HPIO"
+    h=$(hex_at "$1" 2097992 32)         # 0x200348
+    [ ${#h} -eq 64 ] && echo "$h"
+    return 0
+}
+flash_hash() { flash_handed_over && image_hash "$mtd"; return 0; }
+image_for_hash() {  # image_for_hash HASH [PREFERRED]: an installed HPS image with that hash
+    [ -n "$1" ] || return 0
+    for b in ${2:-} $(boot_names); do
+        [ -f "$(boot_dir "$b")/hps.rpd" ] || continue
+        if [ "$(image_hash "$(boot_dir "$b")/hps.rpd")" = "$1" ]; then echo "$b"; return 0; fi
+    done
+}
+cores_for_hash() {  # the installed cores that carry that hash, separated by spaces
+    for c in $(core_names); do
+        [ "$(core_hash "$(core_dir "$c")/fpga.rbf")" != "$1" ] || printf '%s ' "$c"
+    done
+}
+# fits FILE: can it be seen that this core image will load at the next boot?
 fits() {
-    [ -n "$1" ] || return 1
-    # The core now running loads on the same HPS image: a running core is proof of what the
-    # flash held at power-on. Not after the flash has been written in this boot.
-    if [ ! -e "$reflashed" ] && [ "$(running_boot)" = "$1" ]; then return 0; fi
-    # A flash write of that HPS image is waiting for the next boot. U-Boot carries it out
-    # only on a board that keeps the flash from the SoC.
-    if ! flash_handed_over && [ "$(pending_boot)" = "$1" ]; then return 0; fi
-    # The flash holds that HPS image, byte for byte.
-    [ -f "$(boot_dir "$1")/hps.rpd" ] && flash_holds "$(boot_dir "$1")/hps.rpd"
+    h=$(core_hash "$1")
+    [ -n "$h" ] || return 1
+    if flash_handed_over; then
+        # Linux has the flash: what it holds is what the chip reads at the next power-on.
+        [ "$(flash_hash)" = "$h" ]
+    else
+        # The chip keeps the flash (the factory contents, which no core of ours loads on):
+        # only a flash write waiting for the next boot, with that hash, makes it fit.
+        [ -f "$request" ] && [ "$(image_hash "$request")" = "$h" ]
+    fi
 }
 
 # ---- Changing things
@@ -195,8 +236,6 @@ card_put() {    # put them there, keeping the U-Boot that was there
 }
 remove_request() { rm -f "$request" "$request.new" "$request_txt" "$failed"; }
 mtd_write() {    # mtd_write FILE: write and verify, from Linux
-    mkdir -p "${reflashed%/*}"
-    : > "$reflashed"
     if [ -n "$root" ]; then
         dd if="$1" of="$mtd" conv=notrunc status=none
     else
@@ -297,7 +336,7 @@ select)
     need_core "$arg"
     need_fat
     boot=$(core_boot "$arg")
-    if fits "$boot"; then
+    if fits "$(core_dir "$arg")/fpga.rbf"; then
         put_core "$arg"
         echo "The \"$arg\" FPGA core will be loaded from the next boot on."
         if ! flash_handed_over && [ -n "$(pending_boot)" ]; then
@@ -306,6 +345,11 @@ select)
             echo "The board does not need reflashing."
         fi
     else
+        h=$(core_hash "$(core_dir "$arg")/fpga.rbf")
+        [ -n "$h" ] || fail "cannot read the HPS IO hash of $(core_dir "$arg")/fpga.rbf"
+        boot=$(image_for_hash "$h" "$boot")
+        [ -n "$boot" ] || fail "no installed HPS image has the HPS IO hash the \"$arg\" core needs ($h).
+Installed: $(boot_names | tr '\n' ' ')"
         need_boot "$boot"
         cat <<EOF
 The board needs to be reflashed to work with the "$arg" FPGA core.
@@ -360,10 +404,9 @@ EOF
     flash_ask
     # A selected core that will not load on what is about to be written is not left selected.
     sel=$(selected_core)
+    new=$(image_hash "$(boot_dir "$boot")/hps.rpd")
     dropped=no
-    if [ "$sel" = unknown ]; then
-        dropped=yes
-    elif [ -n "$sel" ] && { [ ! -f "$(core_dir "$sel")/boot" ] || [ "$(core_boot "$sel")" != "$boot" ]; }; then
+    if [ -n "$sel" ] && { [ -z "$new" ] || [ "$(core_hash "$fat/fpga.rbf")" != "$new" ]; }; then
         dropped=yes
     fi
     [ $dropped = no ] || remove_core
@@ -375,7 +418,7 @@ EOF
 The FPGA core that was selected may not work on the reflashed board,
 so no core is selected now. To select one:
     sudo de25-fpga select NAME
-Cores that work on the reflashed board: $(for c in $(core_names); do [ "$(core_boot "$c")" != "$boot" ] || printf '%s ' "$c"; done)
+Cores that work on the reflashed board: $([ -z "$new" ] || cores_for_hash "$new")
 EOF
     fi
     ;;
@@ -431,14 +474,23 @@ status)
     elif [ ! -r "$mtd" ]; then
         echo "Flash: run status with sudo to see what it holds"
     else
+        fh=$(flash_hash)
         b=$(flash_boot)
-        if [ -n "$b" ]; then
+        if [ -z "$fh" ]; then
+            echo "Flash: no HPS image (no HPS IO hash): no core loads on it"
+        elif [ -n "$b" ]; then
             v=$(version_of "de25-nano-hps-image-$b")
             echo "Flash: de25-nano-hps-image-$b${v:+ $v}, as installed"
-        elif [ -n "$(running_boot)" ]; then
-            echo "Flash: HPS image $(running_boot), another build than the one installed"
+        elif b=$(image_for_hash "$fh") && [ -n "$b" ]; then
+            v=$(version_of "de25-nano-hps-image-$b")
+            echo "Flash: another build of de25-nano-hps-image-$b${v:+ $v}, with the same HPS IO hash"
         else
-            echo "Flash: not an installed HPS image"
+            echo "Flash: an HPS image that is not installed"
+        fi
+        if [ -n "$fh" ]; then
+            echo "HPS IO hash: $fh"
+            c=$(cores_for_hash "$fh")
+            echo "Cores that load on it: ${c:-none installed}"
         fi
     fi
     if fat_mounted; then
@@ -520,12 +572,13 @@ hook)
         echo "de25-fpga: U-Boot on the SD card has been updated and is used from the next boot."
         ;;
     hps-image)
-        # An HPS image package was installed or upgraded. Nothing is written; if the board
-        # runs a core for this HPS image and the flash does not hold it as installed, say how
-        # it is put into effect.
+        # An HPS image package was installed or upgraded. Nothing is written; if the flash
+        # holds another build of it (the same HPS IO hash, other bytes: a new SPL, say), say
+        # how it is put into effect. The cores that fit go on fitting either way.
         [ -n "$arg" ] && [ -f "$(boot_dir "$arg")/hps.rpd" ] || exit 0
         flash_handed_over && [ -r "$mtd" ] || exit 0
-        [ "$(running_boot)" = "$arg" ] || exit 0
+        h=$(image_hash "$(boot_dir "$arg")/hps.rpd")
+        [ -n "$h" ] && [ "$(flash_hash)" = "$h" ] || exit 0
         flash_holds "$(boot_dir "$arg")/hps.rpd" && exit 0
         cat <<EOF
 de25-fpga: this HPS image takes effect when the board is reflashed:
@@ -542,7 +595,7 @@ EOF
            cmp -s "$(core_dir "$arg")/fpga.dtbo" "$dtbo/fpga.dtbo"; then
             exit 0
         fi
-        if fits "$(core_boot "$arg")"; then
+        if fits "$(core_dir "$arg")/fpga.rbf"; then
             put_core "$arg"
             echo "de25-fpga: the new \"$arg\" FPGA core will be loaded from the next boot on."
         else
