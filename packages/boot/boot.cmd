@@ -159,19 +159,62 @@ if test "${flash_sdm}" = yes && test -e mmc 0:1 write-on-boot.rpd; then
     done
 fi
 
-# The core image, fpga.rbf, beside this script. "de25-fpga select" puts it there. It is
-# loaded only when the SDM has handed the flash over, that is, when the flash holds the
-# HPS image the core was built for: a board with the factory flash contents refuses the
-# core and then hangs at its next restart until it is power cycled.
+# The core image, fpga.rbf, beside this script. "de25-fpga select" puts it there. The chip
+# loads a core image only on an HPS image with the same HPS IO hash, and after refusing one
+# the board hangs at its next restart until it is power cycled. So the core is loaded only
+# when the SDM has handed the flash over (the factory contents carry no such hash), and only
+# when the two hashes, read here, are the same (de25-fpga makes the same check): the core
+# image has it at +0x374 in its IO section, which follows the CMF section, whose size is at
+# 0x408; the flash has it at +0x348 in the HPIO section at 0x200000. If the flash cannot be
+# read, the core is loaded as before, unchecked.
+# Memory used: kernel_addr_r the core image; 0x98000000 the start of the HPIO section.
 if test -e mmc 0:1 fpga.rbf; then
     if test "${flash_sdm}" = yes; then
         echo "fpga.rbf is on the card but the flash is not written yet: booting without a core image"
-    elif load mmc 0:1 ${kernel_addr_r} fpga.rbf && fpga load 0 ${kernel_addr_r} ${filesize}; then
-        bridge enable
-        setenv fdtoverlay_addr_r 0x87000000
+    elif load mmc 0:1 ${kernel_addr_r} fpga.rbf; then
+        setenv core_size ${filesize}
+        setenv core_fits unknown
+        if sf probe && sf read 0x98000000 0x200000 0x400; then
+            setenv core_fits no
+            setexpr.l hash_magic *0x98000000
+            setexpr.l hash_type *0x9800000c
+            if test "${hash_magic}" = 97566593 && test "${hash_type}" = 4f495048; then
+                # The IO section of the core image, if it lies inside the file.
+                setexpr hash_a ${kernel_addr_r} + 408
+                setexpr.l hash_io *${hash_a}
+                setexpr hash_chk ${hash_io} + 400
+                setexpr hash_chk ${hash_chk} / ${core_size}
+                if test "${hash_chk}" = 0; then
+                    setexpr hash_a ${kernel_addr_r} + ${hash_io}
+                    setexpr.l hash_magic *${hash_a}
+                    setexpr hash_b ${hash_a} + c
+                    setexpr.l hash_type *${hash_b}
+                    if test "${hash_magic}" = 97566593 && test "${hash_type}" = 4f49; then
+                        setexpr hash_b ${hash_a} + 374
+                        if cmp.b ${hash_b} 0x98000348 20; then
+                            setenv core_fits yes
+                        fi
+                    fi
+                fi
+            fi
+        fi
+        if test "${core_fits}" = no; then
+            echo "*** fpga.rbf does not carry the HPS IO hash of the HPS image in the flash: booting without a core image ***"
+            echo "*** sudo de25-fpga status says which cores load on this flash ***"
+        else
+            if test "${core_fits}" = unknown; then
+                echo "The flash could not be read: fpga.rbf is loaded unchecked"
+            fi
+            if fpga load 0 ${kernel_addr_r} ${core_size}; then
+                bridge enable
+                setenv fdtoverlay_addr_r 0x87000000
+            else
+                echo "*** fpga.rbf was not accepted: booting without a core image ***"
+                echo "*** The next restart will hang. Run: sudo de25-fpga disable, then power cycle the board ***"
+            fi
+        fi
     else
-        echo "*** fpga.rbf was not accepted: booting without a core image ***"
-        echo "*** The next restart will hang. Run: sudo de25-fpga disable, then power cycle the board ***"
+        echo "*** fpga.rbf could not be read from the card: booting without a core image ***"
     fi
 else
     echo "No fpga.rbf on the card: booting without a core image"

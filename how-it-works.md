@@ -58,9 +58,13 @@ Altera configures this chip in two phases, in what it calls HPS boot first mode:
    Otherwise it sets three things U-Boot's own configuration for this board lacks: the name
    of the device tree file, the address overlays are loaded to, and the address and size
    limit for unpacking a compressed kernel. If `fpga.rbf` is on partition 1 and the chip has
-   handed the flash to the SoC, it also loads the file into the FPGA. `de25-fpga select`
-   puts the file there; a board with the factory flash contents does not accept a core
-   image, and the script does not offer it one.
+   handed the flash to the SoC, it also loads the file into the FPGA, but only if the core
+   image carries the HPS IO hash of the HPS image in the flash, which the script reads from
+   the flash (the same check as `de25-fpga`'s, below; a core the chip refuses would leave
+   the board unable to restart until it is power cycled). If the flash cannot be read, it
+   loads the file unchecked. `de25-fpga select` puts the file there; a board with the
+   factory flash contents does not accept a core image, and the script does not offer it
+   one.
 4. On partition 2 it reads the boot menu. The menu has an entry for each installed kernel; the
    first, the newest, is the default. From the entry U-Boot loads the kernel, the device tree
    from that kernel's own directory and, if the core image loaded, the overlay, which it

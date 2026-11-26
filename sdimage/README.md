@@ -52,7 +52,8 @@ This task owns the layout of the card. The pieces that make it boot:
   own configuration for this board lacks: the name of the device tree file inside a kernel
   package's directory, and the address and size limit for unpacking a compressed kernel. If
   `fpga.rbf` is on the partition and the chip has handed the flash to the SoC, it loads the
-  core image, and only when that has succeeded does it set the address overlays are loaded
+  core image if it carries the HPS IO hash of the HPS image in the flash (read with `sf`;
+  unchecked if the flash cannot be read), and only when that has succeeded does it set the address overlays are loaded
   to; without that address U-Boot skips the overlay named in the boot menu. If
   `write-on-boot.rpd` is on the partition of a board whose flash is not yet written, it
   writes the flash instead of booting
