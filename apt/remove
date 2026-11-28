@@ -1,0 +1,23 @@
+#!/bin/sh
+# Take packages out of the APT archive's list, apt/packages.
+#
+# Usage: apt/remove PACKAGE...
+# The list is rewritten only if apt/check passes on the result: a package that another
+# listed one needs, or that every board needs, cannot be taken out. Taking a package out
+# does not remove it from boards that have it, and a version once listed can only come back
+# with the same contents: a bad package is undone by a higher version (apt/README.md).
+set -eu
+top=$(cd "$(dirname "$0")/.." && pwd); prog=apt/remove
+. "$top/apt/lib.sh"
+[ $# -ge 1 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+entries "$list" > "$w/list"
+for p in "$@"; do
+    grep -q "^$p " "$w/list" || fail "$p is not listed"
+    awk -v p="$p" '$1 != p' "$w/list" > "$w/l"; mv "$w/l" "$w/list"
+    say "remove $p"
+done
+write_list "$w/packages" < "$w/list"
+"$top/apt/check" --list "$w/packages"
+cp "$w/packages" "$list"
+say "apt/packages changed: commit it (git commit apt/packages) and push to update the archive"

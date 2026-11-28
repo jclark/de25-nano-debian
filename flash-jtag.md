@@ -21,7 +21,9 @@ before are on the card, in the `saved-` file on the `FIRMWARE` drive.
 ## Writing with Altera's programmer
 
 This needs Quartus Pro on a PC, as for building the FPGA design ([build.md](build.md)), and
-the file to write: `out/fpga/base/hps.jic` from a build, or the `.hps.jic` file of a release.
+the file to write: `out/fpga/base/hps.jic` from a build, or the `.hps.jic` file of the
+[latest release](https://github.com/jclark/de25-nano-debian/releases/latest) (every release
+with a card image has the one for its HPS image).
 Connect the board's USB-C cable to that machine, and power the board. Run the commands from
 the top of the repository; `fpga/q` puts Quartus's programs on the path. The user needs
 permission to use the board's USB device (Altera's installation notes have a udev rule for

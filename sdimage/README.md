@@ -141,7 +141,9 @@ About five minutes. It boots a copy of the image in QEMU with the kernel from Ta
 checks it from the kernel upwards: the first boot's set-up, that no unit fails, that the
 packages are installed and install again on the running system, the man pages, and
 `de25-fpga select base` up to the files U-Boot would act on. A good
-run ends with `RESULT: all checks passed`.
+run ends with `RESULT: all checks passed`. `sdimage/qemu-test.sh IMAGE PACKAGES` tests
+another image with the kernel and packages it was made from, in the directory `PACKAGES`:
+`packages/release.sh` does that with the image of a release.
 
 QEMU has no model of this board's SoC, so nothing before the kernel runs there: not the SPL,
 U-Boot, `boot.scr`, the flash or the FPGA, nor any of the board's own hardware. Those need
@@ -164,7 +166,7 @@ one.
 
 A running board is updated with packages, not with a new image: from the APT archive,
 `sudo apt update` and `sudo apt full-upgrade`
-([packages/README.md](../packages/README.md), "The APT archive"), or with newer `.deb` files
+([apt/README.md](../apt/README.md)), or with newer `.deb` files
 copied to the board:
 
 ```

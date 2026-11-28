@@ -9,8 +9,8 @@ board as it is: putting it back is how you return to Terasic's system.
 
 ## Write the card
 
-Download `de25-nano-v0.2.img.xz` from the
-[releases page](https://github.com/jclark/de25-nano-debian/releases).
+Download the card image, `de25-nano-<version>.img.xz`, from the
+[latest release](https://github.com/jclark/de25-nano-debian/releases/latest).
 
 Write it to the card with [balenaEtcher](https://etcher.balena.io/), which runs on Windows,
 macOS and Linux: choose the downloaded file (it does not need unpacking), choose the card,
@@ -18,7 +18,7 @@ and start. Raspberry Pi Imager does the same job with its "Use custom" choice. O
 command line works too, with the card's device name in place of `sdX`:
 
 ```
-xzcat de25-nano-v0.2.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync
+xzcat de25-nano-v*.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync
 ```
 
 If you log in with ssh keys, you can give the card your public keys now. Take the card out
@@ -75,9 +75,9 @@ The saved flash contents are on the card's `FIRMWARE` drive as a file named
 
 ## Updating
 
-A newer release does not need a new card. The packages of the latest release are in this
-project's APT archive, which the card is set up to use, so the board is brought up to date
-together with Debian's own packages:
+A newer release does not need a new card. New versions of this project's packages go into
+its APT archive, often without a new card image, and the card is set up to use the archive,
+so the board is brought up to date together with Debian's own packages:
 
 ```
 sudo apt update
@@ -100,9 +100,9 @@ installed by name stays until it is removed by name, once `uname -r` shows the n
 sudo apt remove linux-image-<release>
 ```
 
-A card written from release 0.2 does not know the archive yet. Download
-`de25-nano-archive-keyring_<version>_all.deb` from the
-[releases page](https://github.com/jclark/de25-nano-debian/releases) to the board, then:
+A card written from release 0.2 does not know the archive yet. Download the keyring package
+to the board from the link on the archive's page,
+[jclark.github.io/de25-nano-debian](https://jclark.github.io/de25-nano-debian/), then:
 
 ```
 sudo apt install ./de25-nano-archive-keyring_*_all.deb
@@ -117,9 +117,10 @@ is removed as above: `sudo apt remove
 linux-image-7.4.0-rc3-de25-nano-20261116-gb4c2f4ca452e`. A card written from release 0.1
 has none of these packages: write a new card.
 
-Installing a release's `.deb` files by hand still works too: download them from the
-releases page to the board and run `sudo apt install ./*.deb`. The kernel is then installed
-by name, and stays until it is removed by name.
+Installing a release's `.deb` files by hand still works too: download those of the
+[latest release](https://github.com/jclark/de25-nano-debian/releases/latest), which has all
+of them, to the board and run `sudo apt install ./*.deb`. The kernel is then installed by
+name, and stays until it is removed by name.
 
 If the board does not start after an update that brought a new U-Boot (the update says
 "U-Boot on the SD card has been updated"), the U-Boot it had is still on the card. On

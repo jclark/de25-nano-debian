@@ -47,8 +47,8 @@ supervision.
   selected to load at boot.
 - **Packages:** the boot chain (the HPS image, U-Boot and its script), the core image, and
   the command that manages them, `de25-fpga`, are Debian packages, as the
-  kernel is. An APT archive on GitHub Pages has those of the latest release, so a board
-  is kept up to date with `apt`.
+  kernel is. An APT archive on GitHub Pages ([apt/README.md](apt/README.md)) has the
+  current version of each, so a board is kept up to date with `apt`.
 
 The sources and their exact versions are in [build.md](build.md) and the pages it links to.
 

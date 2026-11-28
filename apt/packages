@@ -1,0 +1,4 @@
+# The APT archive, https://jclark.github.io/de25-nano-debian/ (suite trixie, component
+# main): exactly the .deb files listed here. One line each: package, version, the repository
+# and release tag it is an asset of, the asset name, its SHA-256. Kept by apt/add and
+# apt/remove (apt/README.md); a push to main that changes it changes every board.

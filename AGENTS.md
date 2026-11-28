@@ -99,5 +99,9 @@ Say what you built, what you checked and how, and what you could not check.
 - The APT archive's signing key is never in this repository, and never handled here: only
   its public key is, `packages/archive-keyring/de25-nano-archive.asc`.
 - Pushing, creating repositories, and anything else that others can see: only when the
-  person has said yes to that action. Publishing a release also updates the APT archive,
-  from which boards upgrade (`packages/README.md`, "The APT archive").
+  person has said yes to that action. That includes a push that changes `apt/packages`:
+  it changes the APT archive, from which every board upgrades (`apt/README.md`).
+- Releases: made as `packages/README.md` says under "Releases". A tag is never used twice,
+  and is made locally at the commit that was built and pushed before the release is created.
+  The list `apt/packages` is changed only with `apt/add` and `apt/remove`; run
+  `apt/test.sh` after a change to anything in `apt/`.

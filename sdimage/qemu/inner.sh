@@ -1,10 +1,18 @@
 #!/bin/sh
-# Run by sdimage/qemu-test.sh, here or in its container: inner.sh TOP IMAGE
+# Run by sdimage/qemu-test.sh, here or in its container: inner.sh TOP IMAGE [PACKAGES]
+# PACKAGES: the directory of the .deb files the image was made from (a release's); without
+# it, out/kernel and out/packages.
 set -eu
-top=$1; image=$2
+top=$1; image=$2; pkgs=${3:-}
 w=$(mktemp -d); trap 'kill $qemu 2>/dev/null || true; rm -rf "$w"' EXIT
 qemu=
-kdeb=$(ls "$top"/out/kernel/linux-image-*_arm64.deb | head -n 1)
+if [ -n "$pkgs" ]; then
+    kdeb=$(ls "$pkgs"/linux-image-*_arm64.deb | grep -v '/linux-image-de25-nano_' | head -n 1)
+    debs=$(ls "$pkgs"/de25-nano-*.deb)
+else
+    kdeb=$(ls "$top"/out/kernel/linux-image-*_arm64.deb | head -n 1)
+    debs=$(ls "$top"/out/packages/de25-nano-*.deb)
+fi
 krel=$(dpkg-deb -f "$kdeb" Package | sed 's/^linux-image-//')
 dpkg-deb -x "$kdeb" $w/k
 cp "$image" $w/test.img
@@ -40,7 +48,7 @@ wait_up() {
 echo "# kernel $krel; waiting for the first boot"
 wait_up
 scp -q -i $w/key -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    "$top"/out/packages/de25-nano-*.deb "$kdeb" debian@127.0.0.1:/tmp/
+    $debs "$kdeb" debian@127.0.0.1:/tmp/
 status=0
 g "KREL=$krel sh -s first" < "$top/sdimage/qemu/checks.sh" || status=1
 echo "# restarting"

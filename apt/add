@@ -1,0 +1,46 @@
+#!/bin/sh
+# Add the .deb files of releases to the APT archive's list, apt/packages.
+#
+# Usage: apt/add [-R REPOSITORY] [--move PACKAGE]... TAG...
+#   -R REPOSITORY    the releases are this repository's (default jclark/de25-nano-debian)
+#   --move PACKAGE   PACKAGE may come from REPOSITORY although it is listed from another;
+#                    commit with a line "apt: move PACKAGE to REPOSITORY" in the message
+# Each release must be published (not a draft or pre-release) and immutable. A package
+# listed already with the same version and contents is left as it is; with the same version
+# and other contents, or a newer version, the whole command is refused; an older version is
+# replaced. The kernel package that the new linux-image-de25-nano does not depend on is
+# dropped. The list is rewritten only if apt/check passes on the result. Commit and push it
+# yourself: the push to main is what changes the archive, and every board.
+set -eu
+top=$(cd "$(dirname "$0")/.." && pwd); prog=apt/add
+. "$top/apt/lib.sh"
+repo=$this_repo MOVE=
+while [ $# -gt 0 ]; do
+    case $1 in
+    -R) repo=$2; shift 2 ;;
+    --move) MOVE="$MOVE $2"; shift 2 ;;
+    -*) sed -n '2,15p' "$0" >&2; exit 2 ;;
+    *) break ;;
+    esac
+done
+[ $# -ge 1 ] || { sed -n '2,15p' "$0" >&2; exit 2; }
+export MOVE
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+: > "$w/add"
+for tag in "$@"; do
+    st=$(release_state "$repo" "$tag")
+    [ "$st" = "published immutable" ] || fail "release $repo $tag is $st: only a published, immutable release is listed"
+    release_assets "$repo" "$tag" | while read -r a s; do
+        case $a in *.deb) ;; *) continue ;; esac
+        [ "$s" != none ] || fail "GitHub gives no SHA-256 for $a of $repo $tag"
+        f=$(fetch "$repo" "$tag" "$a" "$s") || fail "cannot download $a from $repo $tag"
+        echo "$repo $tag $a $s $f"
+    done >> "$w/add"
+done
+[ -s "$w/add" ] || fail "no .deb files in $repo $*"
+merge "$list" "$w/add" > "$w/merged" || exit 1
+write_list "$w/packages" < "$w/merged"
+if cmp -s "$w/packages" "$list"; then say "nothing to change"; exit 0; fi
+"$top/apt/check" --list "$w/packages" $(for p in $MOVE; do echo --move "$p"; done)
+cp "$w/packages" "$list"
+say "apt/packages changed: commit it (git commit apt/packages) and push to update the archive"

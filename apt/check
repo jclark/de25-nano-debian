@@ -1,0 +1,217 @@
+#!/bin/sh
+# Check the APT archive's list: everything apt/README.md says must hold of it.
+#
+# Usage: apt/check [--list FILE] [--candidate DIR] [--move PACKAGE]... [--no-resolve]
+#   --list FILE      check FILE instead of apt/packages (apt/add and apt/remove check the
+#                    list they are about to write, against the history of apt/packages)
+#   --candidate DIR  check the list as it would be with the .deb files in DIR added, before
+#                    they are released (make release); for those files the checks that need a
+#                    published release are left out
+#   --move PACKAGE   PACKAGE may come from another repository than before (apt/add --move)
+#   --no-resolve     leave out apt's dry run (it needs Docker and the network)
+# Needs gh (signed in, or GH_TOKEN set), git, dpkg-deb or Docker, and Docker for the dry run.
+set -eu
+top=$(cd "$(dirname "$0")/.." && pwd); prog=apt/check
+. "$top/apt/lib.sh"
+file=$list candidate_dir= resolve=yes MOVE=${MOVE:-} other=no
+while [ $# -gt 0 ]; do
+    case $1 in
+    --list) file=$2; other=yes; shift 2 ;;
+    --candidate) candidate_dir=$(cd "$2" && pwd); shift 2 ;;
+    --move) MOVE="$MOVE $2"; shift 2 ;;
+    --no-resolve) resolve=no; shift ;;
+    *) sed -n '2,12p' "$0" >&2; exit 2 ;;
+    esac
+done
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+bad=0
+problem() { echo "$prog: $*" >&2; bad=1; }
+
+# The list to check: FILE, or FILE with the candidate files added.
+if [ -n "$candidate_dir" ]; then
+    : > "$w/add"
+    for f in "$candidate_dir"/*.deb; do
+        if [ -f "$f" ]; then echo "candidate - ${f##*/} $(sha_of "$f") $f" >> "$w/add"; fi
+    done
+    merge "$file" "$w/add" > "$w/list"
+else
+    entries "$file" > "$w/list"
+fi
+n=$(wc -l < "$w/list" | tr -d ' ')
+# Only apt/packages itself may be empty (before anything is listed): a list about to be
+# written, or one with candidates added, must not be.
+if [ "$n" -eq 0 ]; then
+    [ $other = no ] && [ -z "$candidate_dir" ] || fail "the list would be empty"
+    say "the list is empty"; exit 0
+fi
+
+# ---- Each line, and its file.
+awk 'NF != 6 { print "line " NR ": not six fields: " $0 }' "$w/list" | while read -r l; do echo "$prog: $l" >&2; done
+[ "$(awk 'NF != 6' "$w/list" | wc -l)" -eq 0 ] || exit 1
+dup=$(awk '{ print $1 }' "$w/list" | sort | uniq -d)
+[ -z "$dup" ] || problem "listed more than once: $dup"
+: > "$w/have"
+while read -r p v r t a s; do
+    if [ "$r" = candidate ]; then
+        f=$cache/$s.deb
+    else
+        st=$(release_state "$r" "$t")
+        [ "$st" = "published immutable" ] || problem "$p: release $r $t is $st, not published and immutable"
+        d=$(release_assets "$r" "$t" | awk -v a="$a" '$1 == a { print $2 }')
+        [ -n "$d" ] || { problem "$p: release $r $t has no asset $a"; continue; }
+        [ "$d" = "$s" ] || { problem "$p: asset $a of $r $t has SHA-256 $d on GitHub, not $s"; continue; }
+        f=$(fetch "$r" "$t" "$a" "$s") || { problem "$p: cannot download $a from $r $t"; continue; }
+    fi
+    [ "$(field "$f" Package)" = "$p" ] || problem "$a is package $(field "$f" Package), not $p"
+    [ "$(field "$f" Version)" = "$v" ] || problem "$a is version $(field "$f" Version) of $p, not $v"
+    arch=$(field "$f" Architecture)
+    case $arch in arm64|all) ;; *) problem "$p is for $arch, not arm64" ;; esac
+    echo "$p $v $f" >> "$w/have"
+    field "$f" Provides | tr ',' '\n' | sed -n 's/^ *\([^ (]\{1,\}\).*/\1 - -/p' >> "$w/have"
+done < "$w/list"
+[ $bad = 0 ] || exit 1
+
+# ---- What every board needs, and the one kernel.
+for p in de25-nano-archive-keyring de25-nano-fpga-tools de25-nano-u-boot linux-image-de25-nano \
+         de25-nano-hps-image-base de25-nano-core-base; do
+    grep -q "^$p " "$w/list" || problem "$p is not listed: every board needs it"
+done
+kernels=$(awk '$1 ~ /^linux-image-/ && $1 != "linux-image-de25-nano" { print $1 " " $2 }' "$w/list")
+meta=$(awk '$1 == "linux-image-de25-nano" { print $3 }' "$w/have")
+if [ -n "$meta" ]; then
+    want=$(kernel_of "$meta")
+    [ "$kernels" = "$want" ] ||
+        problem "the kernel listed must be the one linux-image-de25-nano depends on ($want); listed: $(echo $kernels)"
+fi
+
+# ---- Relations between the listed packages. A dependency on one of this project's packages
+# must be met by a listed one (Debian's are left to the dry run); a Breaks or Conflicts must
+# not hit a listed one.
+ours() { case $1 in de25-nano-*|linux-image-*) return 0 ;; *) return 1 ;; esac; }
+met() {     # met NAME [OP VERSION]: a listed package (or one provided) satisfies it
+    while read -r hn hv hf; do
+        [ "$hn" = "$1" ] || continue
+        [ -n "${2:-}" ] || return 0
+        [ "$hv" != - ] || continue
+        case $2 in '<<') o=lt ;; '>>') o=gt ;; *) o=$2 ;; esac
+        vercmp "$hv" "$o" "$3" && return 0
+    done < "$w/have"
+    return 1
+}
+rel() {     # rel "name (op version)": "name op version"
+    echo "$1" | sed -e 's/^ *//' -e 's/ *$//' -e 's/^\([^ (]*\) *(\([<>=]*\) *\([^)]*\)).*/\1 \2 \3/'
+}
+while read -r p v f; do
+    [ "$v" != - ] || continue
+    for fld in Depends Pre-Depends; do
+        field "$f" "$fld" | tr ',' '\n' | while read -r clause; do
+            [ -n "$clause" ] || continue
+            # Only a clause all of whose alternatives are ours is checked here.
+            all_ours=yes; ok=no
+            alts=$(echo "$clause" | tr '|' '\n')
+            for alt in $(echo "$alts" | sed 's/[ (].*//'); do ours "$alt" || all_ours=no; done
+            [ $all_ours = yes ] || continue
+            if echo "$alts" | while read -r alt; do if met $(rel "$alt"); then echo yes; fi; done | grep -q yes; then ok=yes; fi
+            if [ $ok = no ]; then echo "$prog: $p $fld: $clause, which no listed package satisfies" >&2; fi
+        done
+    done
+    for fld in Breaks Conflicts; do
+        field "$f" "$fld" | tr ',' '\n' | while read -r clause; do
+            [ -n "$clause" ] || continue
+            set -- $(rel "$clause")
+            [ "$1" != "$p" ] || continue
+            ours "$1" || continue
+            # Providing a name that is conflicted with (a replaced package's) is not a clash.
+            if [ $# -eq 1 ]; then
+                if awk -v n="$1" '$1 == n && $2 != "-"' "$w/have" | grep -q .; then
+                    echo "$prog: $p $fld $1, which is listed" >&2
+                fi
+            elif met "$@"; then
+                echo "$prog: $p $fld: $clause, and the listed one is" >&2
+            fi
+        done
+    done
+done < "$w/have" 2> "$w/relations"
+if [ -s "$w/relations" ]; then cat "$w/relations" >&2; bad=1; fi
+
+# ---- No file shipped by two packages.
+while read -r p v f; do
+    [ "$v" != - ] || continue
+    debx -c "$f" | awk -v p="$p" '$1 !~ /^d/ { print $6 " " p }'
+done < "$w/have" | sort > "$w/files"
+awk '{ if ($1 == last) print "'"$prog"': " $1 " is in both " lastp " and " $2; last = $1; lastp = $2 }' "$w/files" > "$w/clash"
+if [ -s "$w/clash" ]; then cat "$w/clash" >&2; bad=1; fi
+[ $bad = 0 ] || exit 1
+
+# ---- The history of apt/packages, then this list: a version never below one listed before,
+# one SHA-256 for a package and version ever, and a package from one repository (a change
+# only in a commit whose message says "apt: move <package> to <repository>").
+: > "$w/max"; : > "$w/sha"; : > "$w/repo"
+i=0
+for c in $(git -C "$top" log --reverse --format=%H -- apt/packages 2>/dev/null) final; do
+    i=$((i + 1))
+    if [ $c = final ]; then cp "$w/list" "$w/state"; msg=; where="this list"
+    else git -C "$top" show "$c:apt/packages" 2>/dev/null | entries /dev/stdin > "$w/state" || :; msg=$(git -C "$top" log -1 --format=%B "$c"); where="commit ${c%"${c#???????}"}"
+    fi
+    while read -r p v r t a s; do
+        [ "$r" != candidate ] || r=$this_repo
+        ps=$(awk -v p="$p" -v v="$v" '$1 == p && $2 == v { print $3 }' "$w/sha")
+        if [ -z "$ps" ]; then echo "$p $v $s" >> "$w/sha"
+        elif [ "$ps" != "$s" ]; then problem "$where: $p $v with other contents than it was listed with before"; fi
+        mx=$(awk -v p="$p" '$1 == p { print $2 }' "$w/max")
+        if [ -z "$mx" ]; then echo "$p $v" >> "$w/max"
+        elif vercmp "$v" lt "$mx"; then problem "$where: $p $v, lower than $mx, listed before"
+        elif vercmp "$v" gt "$mx"; then awk -v p="$p" -v v="$v" '$1 == p { $2 = v } { print }' "$w/max" > "$w/m"; mv "$w/m" "$w/max"
+        fi
+        pr=$(awk -v p="$p" '$1 == p { print $2 }' "$w/repo")
+        if [ -z "$pr" ]; then echo "$p $r" >> "$w/repo"
+        elif [ "$pr" != "$r" ]; then
+            if printf '%s\n' "$msg" | grep -qxF "apt: move $p to $r" ||
+               { [ $c = final ] && case " $MOVE " in *" $p "*) true ;; *) false ;; esac; }; then
+                awk -v p="$p" -v r="$r" '$1 == p { $2 = r } { print }' "$w/repo" > "$w/m"; mv "$w/m" "$w/repo"
+            else
+                problem "$where: $p from $r, but it was listed from $pr"
+            fi
+        fi
+    done < "$w/state"
+done
+[ $bad = 0 ] || exit 1
+
+# ---- apt's own dry run, for arm64 trixie with Debian's archive and these packages: every
+# package that nothing else listed depends on installs, all of them together and each alone.
+if [ $resolve = yes ]; then
+    mkdir -p "$w/flat"
+    while read -r p v f; do
+        [ "$v" != - ] || continue
+        cp "$f" "$w/flat/${p}_$(echo "$v" | sed 's/^[0-9]*://')_$(field "$f" Architecture).deb"
+    done < "$w/have"
+    (cd "$w/flat" && for f in *.deb; do
+        debx -f "$f"; echo "Filename: ./$f"; echo "Size: $(stat -c %s "$f")"; echo "SHA256: $(sha_of "$f")"; echo
+    done) > "$w/flat/Packages"
+    tops=
+    while read -r p v f; do
+        [ "$v" != - ] || continue
+        needed=no
+        while read -r q qv qf; do
+            [ "$qv" != - ] && [ "$q" != "$p" ] || continue
+            field "$qf" Depends | tr ',|' '\n\n' | sed 's/^ *\([^ (]*\).*/\1/' | grep -qx "$p" && { needed=yes; break; }
+        done < "$w/have"
+        [ $needed = yes ] || tops="$tops $p"
+    done < "$w/have"
+    say "apt's dry run: installing$tops"
+    docker run --rm -v "$w/flat":/candidate:ro debian:trixie sh -euc '
+        r=/tmp/r; mkdir -p $r/etc/apt $r/var/lib/apt/lists/partial $r/var/cache/apt/archives/partial $r/var/lib/dpkg
+        : > $r/var/lib/dpkg/status
+        k=signed-by=/usr/share/keyrings/debian-archive-keyring.gpg
+        mkdir -p $r/etc/apt/trusted.gpg.d $r/etc/apt/preferences.d
+        printf "deb [arch=arm64 $k] http://deb.debian.org/debian trixie main\ndeb [arch=arm64 $k] http://deb.debian.org/debian trixie-updates main\ndeb [arch=arm64 $k] http://deb.debian.org/debian-security trixie-security main\ndeb [trusted=yes arch=arm64] file:/candidate ./\n" > $r/etc/apt/sources.list
+        A="-o Dir=$r -o Dir::Etc=$r/etc/apt -o Dir::State::status=$r/var/lib/dpkg/status -o APT::Architecture=arm64 -o APT::Architectures::=arm64 -o Debug::NoLocking=1 -q"
+        apt-get $A update > /tmp/update.log 2>&1 || { cat /tmp/update.log; exit 1; }
+        fail=0
+        try() { if apt-get $A -s install "$@" > /tmp/try.log 2>&1; then echo "  ok: $*"; else echo "  FAILED: $*"; sed -n "/^E:/,\$p;/^The following packages have unmet/,/^E:/p" /tmp/try.log | head -n 20; fail=1; fi; }
+        try '"$tops"'
+        for t in '"$tops"'; do try "$t"; done
+        exit $fail
+    ' >&2 || exit 1
+fi
+say "$n packages; every check passed"

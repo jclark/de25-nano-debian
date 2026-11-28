@@ -7,8 +7,10 @@
 #   make u-boot | kernel | fpga | packages | image
 #                    one task, and whatever it needs that is out of date
 #   make example     the example design built on the base (fpga/example)
-#   make release VERSION=v0.2
-#                    the files of a release, in out/release-v0.2/
+#   make release VERSION=v0.4
+#                    the files of a release with a card image, in out/release-v0.4/
+#   make release VERSION=v0.3.1 NEW="de25-nano-u-boot"
+#                    the files of a release of those packages only (packages/README.md)
 #   make NOFPGA=1    leave out the FPGA design: no Quartus needed; the image for stage 1
 #
 # A task is run again only when something it is made from has changed: its own files in this
@@ -111,8 +113,9 @@ $(TESTED): $(IMAGE) sdimage/qemu-test.sh $(call src,sdimage/qemu)
 	$(call run,T,sdimage/qemu-test.sh $(IMAGE))
 	@touch $@
 
-# ---- The files of a release
-release: $(TESTED)
-	@[ -n "$(VERSION)" ] || { echo "make release VERSION=v0.2" >&2; exit 1; }
-	$(call run,R,packages/release.sh $(VERSION))
+# ---- The files of a release. packages/release.sh builds and tests the image of a release
+# itself, from the packages it is made of.
+release: $(PACKAGES)
+	@[ -n "$(VERSION)" ] || { echo "make release VERSION=v0.4, or VERSION=v0.3.1 NEW=\"package...\"" >&2; exit 1; }
+	$(call run,R,packages/release.sh $(VERSION) $(NEW))
 	@ls -l out/release-$(VERSION)

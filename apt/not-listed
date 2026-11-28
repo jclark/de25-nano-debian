@@ -1,0 +1,5 @@
+# Releases of this repository whose .deb files are not in the APT archive, on purpose: from
+# before it was made from apt/packages. packages/release.sh refuses to make a release while
+# a published release that is neither listed nor named here has .deb files.
+v0.1
+v0.2

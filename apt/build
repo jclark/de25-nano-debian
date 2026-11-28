@@ -1,0 +1,162 @@
+#!/bin/sh
+# Make the APT archive from apt/packages: what the workflow .github/workflows/apt-archive.yml
+# deploys to GitHub Pages. See apt/README.md.
+#
+# Usage: apt/build [--sign] OUTDIR
+#   OUTDIR  made again from nothing:
+#             pool/main/<package>_<version>_<arch>.deb   the listed files, named from their
+#                         own fields; also, not in the index, the files of the list before
+#                         this one, so that a board whose index is a few minutes old (Pages is
+#                         cached for ten) still finds the file it asks for
+#             dists/trixie/main/binary-arm64/Packages, .gz, .xz
+#             dists/trixie/Release, and with --sign InRelease and Release.gpg
+#             de25-nano-archive.asc, index.html, and a listing page in each directory
+#   --sign  sign with the one secret key gpg has ($GNUPGHOME), then check the signatures
+#           against the public key in packages/archive-keyring/ and against the key in the
+#           listed de25-nano-archive-keyring package, which is what boards have
+# Each file is taken from its release, or if the release no longer has it, from the live
+# archive; either way it must have the listed SHA-256. Run apt/check first: this does not
+# check the list. Needs apt-ftparchive (package apt-utils), gh, git, and gpg for --sign.
+set -eu
+top=$(cd "$(dirname "$0")/.." && pwd); prog=apt/build
+. "$top/apt/lib.sh"
+sign=no
+[ "${1:-}" = --sign ] && { sign=yes; shift; }
+[ $# -eq 1 ] || { sed -n '2,20p' "$0" >&2; exit 2; }
+out=$1
+suite=trixie
+key=$top/packages/archive-keyring/de25-nano-archive.asc
+command -v apt-ftparchive >/dev/null || fail "no apt-ftparchive (package apt-utils)"
+w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+entries "$list" > "$w/list"
+[ -s "$w/list" ] || fail "apt/packages lists nothing"
+
+get() {     # get REPO TAG ASSET SHA256: the file in the cache, from its release or the archive
+    if f=$(fetch "$1" "$2" "$3" "$4"); then echo "$f"; return 0; fi
+    # The live archive's pool names the file from its fields; the asset name has them too.
+    pkg=$5 ver=$6 arch=${3##*_}; arch=${arch%.deb}
+    c=$cache/$4.deb
+    curl -fsSL -o "$c.part" "$archive_url/pool/main/${pkg}_$(echo "$ver" | sed 's/^[0-9]*://')_$arch.deb" ||
+        { rm -f "$c.part"; return 1; }
+    [ "$(sha_of "$c.part")" = "$4" ] || { rm -f "$c.part"; return 1; }
+    mv "$c.part" "$c"; say "$3: not in $1 $2 any more, taken from the live archive"
+    echo "$c"
+}
+poolname() { echo "$(field "$1" Package)_$(field "$1" Version | sed 's/^[0-9]*://')_$(field "$1" Architecture).deb"; }
+
+rm -rf "$out"
+mkdir -p "$out/pool/main" "$out/dists/$suite/main/binary-arm64"
+out=$(cd "$out" && pwd)
+n=0
+while read -r p v r t a s; do
+    f=$(get "$r" "$t" "$a" "$s" "$p" "$v") || fail "$p: $a is neither in $r $t nor in the live archive"
+    cp "$f" "$out/pool/main/$(poolname "$f")"
+    n=$((n + 1))
+done < "$w/list"
+
+cd "$out"
+pk=dists/$suite/main/binary-arm64/Packages
+apt-ftparchive packages pool/main > "$pk"
+gzip -9n -k "$pk"
+xz -9 -k "$pk"
+apt-ftparchive \
+    -o APT::FTPArchive::Release::Origin=de25-nano-debian \
+    -o APT::FTPArchive::Release::Label=de25-nano-debian \
+    -o APT::FTPArchive::Release::Suite=$suite \
+    -o APT::FTPArchive::Release::Codename=$suite \
+    -o APT::FTPArchive::Release::Architectures=arm64 \
+    -o APT::FTPArchive::Release::Components=main \
+    -o "APT::FTPArchive::Release::Description=Packages for the Terasic DE25-Nano, from https://github.com/jclark/de25-nano-debian" \
+    release "dists/$suite" > "$w/Release"
+mv "$w/Release" "dists/$suite/Release"
+
+if [ $sign = yes ]; then
+    nsec=$(gpg --batch --list-secret-keys --with-colons | grep -c '^sec:' || :)
+    [ "$nsec" = 1 ] || fail "gpg has $nsec secret keys, not one"
+    rel=dists/$suite/Release
+    gpg --batch --yes --clearsign -o "dists/$suite/InRelease" "$rel"
+    gpg --batch --yes --armor --detach-sign -o "dists/$suite/Release.gpg" "$rel"
+    # Against the key in the repository, and the key boards have: the keyring package's.
+    ks=$(awk '$1 == "de25-nano-archive-keyring" { print $6 }' "$w/list")
+    [ -n "$ks" ] || fail "de25-nano-archive-keyring is not listed"
+    debx --fsys-tarfile "$cache/$ks.deb" | tar -xO ./usr/share/keyrings/de25-nano-archive-keyring.asc > "$w/board.asc"
+    for k in "$key" "$w/board.asc"; do
+        gpg --batch --dearmor < "$k" > "$w/k.gpg"
+        gpgv --keyring "$w/k.gpg" "dists/$suite/InRelease" 2>&1 || fail "InRelease does not verify with $k"
+        gpgv --keyring "$w/k.gpg" "dists/$suite/Release.gpg" "$rel" 2>&1 || fail "Release.gpg does not verify with $k"
+    done
+fi
+
+# The files of the list before this one, in the pool but not in the index.
+prev=$(git -C "$top" log -n 2 --format=%H -- apt/packages | sed -n 2p)
+if [ -n "$prev" ]; then
+    git -C "$top" show "$prev:apt/packages" | entries /dev/stdin > "$w/prev"
+    while read -r p v r t a s; do
+        grep -q " $s\$" "$w/list" && continue
+        if f=$(get "$r" "$t" "$a" "$s" "$p" "$v"); then
+            [ -e "pool/main/$(poolname "$f")" ] || cp "$f" "pool/main/$(poolname "$f")"
+        else
+            say "$p $v of the previous list is not to be had: left out"
+        fi
+    done < "$w/prev"
+fi
+
+cp "$key" de25-nano-archive.asc
+krf=$(sed -n 's/^Filename: \(pool\/main\/de25-nano-archive-keyring_.*\)/\1/p' "$pk")
+cat > index.html <<EOF
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APT archive for the DE25-Nano</title>
+<h1>APT archive for the DE25-Nano</h1>
+<p>Packages for Debian $suite on a Terasic DE25-Nano, from
+<a href="https://github.com/jclark/de25-nano-debian">de25-nano-debian</a>: the kernel,
+U-Boot, the HPS image, the base core and <code>de25-fpga</code>, and packages that build
+on them.</p>
+<p>A card written from a release has this archive set up already. On a card written from
+release 0.2, download <a href="$krf">the keyring package</a> to the board, then:</p>
+<pre>sudo apt install ./${krf##*/}
+sudo apt update
+sudo apt install linux-image-de25-nano
+sudo apt full-upgrade</pre>
+<p>The source: <code>$archive_url/ $suite main</code>, signed with
+<a href="de25-nano-archive.asc">this key</a>.</p>
+<h2>The packages</h2>
+<table>
+<tr><th>Package</th><th>Version</th><th>Size</th></tr>
+$(awk '
+    function row() {
+        size = z >= 1e6 ? sprintf("%.1f MB", z / 1e6) : sprintf("%d KB", int((z + 999) / 1000))
+        printf "<tr><td><a href=\"%s\">%s</a></td><td>%s</td><td>%s</td></tr>\n", f, p, v, size
+    }
+    /^Package: / { p = $2 } /^Version: / { v = $2 } /^Filename: / { f = $2 } /^Size: / { z = $2 }
+    /^$/ && p != "" { row(); p = "" }
+    END { if (p != "") row() }' "$pk")
+</table>
+<p>All the files: <a href="dists/">dists/</a>, <a href="pool/">pool/</a>.</p>
+</html>
+EOF
+# GitHub Pages lists no directory by itself: each one gets an index.html naming what is in
+# it. They are written after Release, so it does not name them.
+find . -mindepth 1 -type d | sort | while read -r d; do
+    d=${d#./}
+    {
+        printf '<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n'
+        printf '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        printf '<title>%s/</title>\n<h1>%s/</h1>\n<ul>\n<li><a href="../">../</a></li>\n' "$d" "$d"
+        for e in "$d"/*; do
+            e=${e##*/}
+            case $e in index.html|index.html.tmp) continue ;; esac
+            if [ -d "$d/$e" ]; then
+                printf '<li><a href="%s/">%s/</a></li>\n' "$e" "$e"
+            else
+                printf '<li><a href="%s">%s</a> (%s bytes)</li>\n' "$e" "$e" "$(stat -c %s "$d/$e")"
+            fi
+        done
+        printf '</ul>\n</html>\n'
+    } > "$d/index.html.tmp"
+    mv "$d/index.html.tmp" "$d/index.html"
+done
+say "$n packages, $(du -sh . | cut -f1) in $out"
+grep -E '^(Package|Version):' "$pk" | paste - - | sed 's/^/    /' >&2

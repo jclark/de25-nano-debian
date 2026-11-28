@@ -21,7 +21,7 @@ flowchart LR
 Six Debian packages in `out/packages/`, for what the image needs and the Debian archive
 does not have. With the kernel package from Task K they are everything on a card that is
 not Debian's, so a running board is brought up to date by installing newer ones. A
-release's packages are also published as an APT archive (see "The APT archive" below), so
+release's packages are also put into the APT archive ([apt/README.md](../apt/README.md)), so
 a board brings them up to date with `apt`, together with Debian's.
 
 | Package | What is in it | When it takes effect on a board |
@@ -92,9 +92,8 @@ them on the machine, Docker: the packages are then made in the container of Task
 | `boot/dtb-link` | The device tree where `boot.scr` looks for it, for older kernels |
 | `archive-keyring/de25-nano-archive.asc`, `de25-nano.sources` | The APT archive's public key and its APT source |
 | `VERSIONS` | The packages' versions |
-| `release.sh` | Collects the files of a release |
-| `check-versions.sh` | Checks that a package whose sources have changed since the last release has a new version |
-| `apt-archive.sh`, `../.github/workflows/apt-archive.yml` | The APT archive, made from a release's packages |
+| `release.sh` | Makes the files of a release (`make release`) |
+| `check-versions.sh` | Checks that a package whose sources have changed since the release it is listed from has a new version |
 | `build.sh`, `inner.sh`, `mkdeb-core` | The build: the packages are put together with `dpkg-deb` from files that are already built |
 
 ### Versions
@@ -133,33 +132,49 @@ HPS image in the form Altera's programmer takes, `de25-nano-hps-image-base_<vers
 for [flash-jtag.md](../flash-jtag.md); a kept package without it stops the build too. The
 U-Boot package is made again every time.
 
-`release.sh` (`make release VERSION=v0.2`) collects the files of a release in
-`out/release-<version>/`: the image compressed, the kernel package, these packages, that
-`.hps.jic`, the kernel's configuration and symbols, and their checksums. It stops if the
-keyring package is missing.
+### Releases
 
-### The APT archive
+There are two kinds, and every release's packages go into the APT archive
+([apt/README.md](../apt/README.md)) only when they are listed there, a separate step:
 
-`https://jclark.github.io/de25-nano-debian/`, suite `trixie`, component `main`, served by
-GitHub Pages. When a release is published on GitHub, the workflow
-`.github/workflows/apt-archive.yml` downloads the `.deb` files of the latest release, makes
-the archive from them with `apt-archive.sh`, signs it, and deploys it to Pages. It holds
-the packages of the latest release only, about 40 MB; earlier ones stay on the releases
-page. Run it again by hand with `gh workflow run apt-archive.yml`, for instance after a
-release's files were replaced.
+| Kind | Tag | Holds | "Latest" |
+|---|---|---|---|
+| With a card image | `v0.3`, `v0.4`, … | the image, every package in it, the HPS image's `.hps.jic`, the kernel's `config` and `Module.symvers`, `SHA256SUMS` | yes, once the archive has its packages |
+| Packages only | `v0.3.1`, `v0.3.2`, … | the new packages, and the `.hps.jic` or kernel files if those are new | never |
 
-The archive is signed with a key whose public part is `archive-keyring/de25-nano-archive.asc`.
-Its main key is kept offline by the maintainer, not in this repository and not on GitHub.
-The workflow has only a signing subkey, without a passphrase, in the repository secret
-`APT_SIGNING_KEY`, and `apt-archive.sh` checks that what it signed verifies against the
-public key in the repository. To extend the subkey's expiry date or replace the subkey,
-the main key is needed: export the public key again into `archive-keyring/`, raise
-`KEYRING_VERSION`, and make a release before the old date passes, so that boards have the
-new public key in time. Set the secret again from the changed key, too: gpg will not sign
-with a subkey whose copy says it has expired.
+`install.md` links to the latest release, so it always leads to an image.
 
-A board that has `de25-nano-archive-keyring` is brought up to date with `sudo apt update`
-and `sudo apt full-upgrade` ([install.md](../install.md), "Updating").
+`release.sh` makes the files of a release in `out/release-<version>/` from this repository's
+packages, by name (never just whatever is in `out/packages/`). A package whose version in
+`out/` is the listed one is not new: the listed file is used, from its release, with its
+`.hps.jic` or kernel files, because a rebuild of an unchanged package (U-Boot, every time;
+the HPS image and the kernel on a fresh machine) differs in its bytes. One with a higher
+version is new. For a release of packages only, the new ones are named, and nothing else
+may be new: a kernel rebuilt because its branch moved is not released unless
+`linux-image-de25-nano` is named. A listed HPS image is put back into `out/packages/` with
+its `.hps.jic` before anything else, so that Task P keeps exactly it and checks the core
+against it. A release with an image builds the image from exactly the set of packages and
+tests it in QEMU with them. Asset names have no `~` or `+`.
+
+It refuses unless the tree has nothing uncommitted and its commit is on `origin/main`,
+`apt/packages` is `origin/main`'s, the tag is not used yet, every published release is listed
+(or named in `apt/not-listed`), `check-versions.sh` passes, and `apt/check --candidate`
+passes on the list as it will be.
+
+The procedure, for a release of U-Boot alone (a release with an image is the same without
+`NEW`, and ends by marking it "Latest"):
+
+1. Change it, raise `UBOOT_VERSION`, `make test`; commit and push.
+2. `make release VERSION=v0.3.1 NEW="de25-nano-u-boot"`.
+3. Try `out/release-v0.3.1/de25-nano-u-boot_<version>_arm64.deb` on a board, by hand.
+4. Write `out/release-v0.3.1/NOTES.md`. Then
+   `git tag v0.3.1 && git push origin v0.3.1`, and
+   `gh release create v0.3.1 --verify-tag --draft --latest=false --notes-file … <the files>`;
+   check the draft's assets; `gh release edit v0.3.1 --draft=false`. A tag is never used
+   twice: a release that went wrong leaves its number behind.
+5. `apt/add v0.3.1`, commit `apt/packages`, push. A few minutes later boards get it.
+6. For a release with an image only: once the archive has deployed,
+   `gh release edit v0.4 --latest`.
 
 ## Commands
 
@@ -175,16 +190,7 @@ Seconds. Check the result:
 - On a board: the files of one release (`out/release-<version>/`, not `out/packages/`,
   which can also hold release 0.2's boot package, which they replace):
   `sudo apt install ./*.deb`, then `sudo de25-fpga status`.
-
-The APT archive from a release's files, unsigned, to look at before the release is
-published:
-
-```
-packages/apt-archive.sh out/release-v0.3 work/apt-archive
-```
-
-It lists the packages it put in. With `--sign` it signs with the one secret key that `gpg`
-has, as the workflow does.
+- `apt/test.sh`, for the commands of the APT archive ([apt/README.md](../apt/README.md)).
 
 A core of a derived design:
 
