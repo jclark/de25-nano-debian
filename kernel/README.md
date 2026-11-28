@@ -53,7 +53,7 @@ with these packages:
 
 ## Source
 
-`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4-rc3 plus a
+`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4-rc4 plus a
 short stack of patches.
 
 Kept on this branch, not for submission upstream:
@@ -95,7 +95,8 @@ What the script sets, and why:
 | Setting | Why |
 |---|---|
 | `ARCH=arm64`, `CROSS_COMPILE=aarch64-linux-gnu-` (in the Dockerfile) | Cross-compile. On an arm64 machine leave both out. |
-| `LOCALVERSION=-de25-nano-<date>` | The date of the source's last commit. The release is then `7.4.0-rc3-de25-nano-<date>-g<commit>`, so releases sort by age and the newest installed kernel is the boot menu's default |
+| `LOCALVERSION=-de25-nano-<time>` | The time of the source's last commit, in UTC to the minute (`202611260601`). The release is then `7.4.0-rc4-de25-nano-<time>-g<commit>`, so releases sort by age, even two from one day, and the newest installed kernel is the boot menu's default |
+| `KDEB_PKGVERSION=<version>~<rc>+<time>-<revision>` | The package's version, `7.4.0~rc4+202611260601-1`, instead of the kernel build's own, whose last number counts the builds in this work tree and starts again in a new one. `<revision>` is `KERNEL_REVISION` in `build.sh`: raise it when the kernel is built again from the same commit with something else changed, such as the fragment, so that boards upgrade to it; `packages/check-versions.sh` checks this at a release |
 | `DEB_BUILD_PROFILES="pkg.linux-upstream.nokernelheaders pkg.linux-upstream.nokerneldbg"` | No `linux-headers` package, which when cross-compiling would need arm64 libraries on the build machine, and no debug symbols package, which is large |
 | `KBUILD_BUILD_USER`, `KBUILD_BUILD_HOST` | The kernel records who built it and where; the packaging also needs a user name, which the user in the container does not have |
 | `KDEB_CHANGELOG_DIST=trixie` | The distribution named in the package's changelog; without it the packaging wants `lsb-release` |

@@ -1,0 +1,57 @@
+#!/bin/sh
+# The board's device tree where boot.scr has U-Boot look for it, for every installed kernel.
+#
+# Usage: dtb-link add [RELEASE]     for the kernel RELEASE, or without it for every kernel
+#        dtb-link remove RELEASE
+#
+# boot.scr sets fdtfile to altera/socfpga_agilex5_de25_nano.dtb, and U-Boot takes the board's
+# device tree from there under each kernel's directory, /usr/lib/linux-image-<release>/: where
+# kernels from 7.4-rc4 on have it. Earlier kernels, those of releases 0.1 and 0.2 of this
+# project, have it under intel/ (and an altera/ with other boards' device trees). Without
+# help, U-Boot would boot such a kernel without the board's device tree. "add" puts a link
+# altera/socfpga_agilex5_de25_nano.dtb -> ../intel/socfpga_agilex5_de25_nano.dtb in the
+# directory of a kernel that has the file only under intel/; U-Boot follows it. "remove"
+# takes that link away again before the kernel's package is removed, so that dpkg can remove
+# the directory.
+#
+# Run by the postinst of de25-nano-u-boot, before its boot.scr goes on the card, and from
+# /etc/kernel/postinst.d and /etc/kernel/prerm.d when a kernel package is installed or
+# removed. DE25_TEST_ROOT puts the paths under another directory, for testing.
+set -eu
+root=${DE25_TEST_ROOT:-}
+dtb=socfpga_agilex5_de25_nano.dtb
+fail() { echo "dtb-link: $*" >&2; exit 1; }
+
+add() {      # add DIR
+    [ -f "$1/intel/$dtb" ] || return 0
+    [ -e "$1/altera/$dtb" ] || [ -L "$1/altera/$dtb" ] && return 0
+    mkdir -p "$1/altera"
+    ln -s "../intel/$dtb" "$1/altera/$dtb"
+    echo "dtb-link: $1/altera/$dtb -> ../intel/$dtb, where the boot script looks for it"
+}
+remove() {   # remove DIR
+    [ -L "$1/altera/$dtb" ] && [ "$(readlink "$1/altera/$dtb")" = "../intel/$dtb" ] || return 0
+    rm -f "$1/altera/$dtb"
+    rmdir "$1/altera" 2>/dev/null || :
+}
+
+case ${1:-} in
+add)
+    if [ $# -eq 2 ]; then
+        add "$root/usr/lib/linux-image-$2"
+    elif [ $# -eq 1 ]; then
+        for d in "$root"/usr/lib/linux-image-*/; do
+            [ -d "$d" ] && add "${d%/}"
+        done
+    else
+        fail "usage: dtb-link add [RELEASE]"
+    fi
+    ;;
+remove)
+    [ $# -eq 2 ] || fail "usage: dtb-link remove RELEASE"
+    remove "$root/usr/lib/linux-image-$2"
+    ;;
+*)
+    sed -n '2,6p' "$0" >&2; exit 2
+    ;;
+esac

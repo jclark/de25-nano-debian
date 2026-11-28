@@ -68,9 +68,10 @@ its programming cables).
    sudo reboot
    ```
 
-   If the file written was the HPS image installed on the card, `select` sees
-   that the flash holds what the core needs and writes nothing. If it was another build, it
-   offers to write the flash with the installed one.
+   If the flash holds an HPS image with the HPS IO hash the core needs, the one installed
+   on the card or another build of it, `select` sees that the core fits and writes
+   nothing. If it holds another, `select` offers to write the flash with the installed one.
+   `sudo de25-fpga flash-write` brings a board to the installed build.
 
 To put back contents read in step 3, do the same with that file in step 4, after
 `sudo de25-fpga disable` on the board.

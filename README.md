@@ -32,8 +32,8 @@ supervision.
 - **Boot loader:** Terasic's U-Boot for the board, built with some additional configuration
   options and some patches, the most significant of which allows it to write the board's
   flash.
-- **Secure firmware:** Terasic's TF-A for the board.
-- **Kernel:** Linux 7.4-rc3 with Ethernet driver fixes.
+- **Secure firmware:** Altera's TF-A (v2.15) for Agilex 5.
+- **Kernel:** Linux 7.4-rc4 with Ethernet driver fixes.
 - **Device tree:** Altera's device tree for the board, ported to the mainline kernel, and an
   overlay for what the FPGA's core image adds.
 - **User space:** Debian 13 (trixie) from the Debian archive.
@@ -58,8 +58,9 @@ The sources and their exact versions are in [build.md](build.md) and the pages i
   device refused the signal; a monitor and another capture device accept it.
 - The board stores no Ethernet address. The first boot of a card makes one up and keeps it, so
   the address belongs to the card, not the board.
-- U-Boot and TF-A are Terasic's and not mainline. The SPL in a board's factory flash was
-  built from the same source, which is why this U-Boot works on a factory board.
+- U-Boot is Terasic's and TF-A is Altera's, and neither is mainline. The SPL in a board's
+  factory flash was built from the same U-Boot source, which is why this U-Boot works on a
+  factory board.
 
 ## Licence
 

@@ -42,13 +42,14 @@ mkuboot() { mkdir -p "$u"; blob "$u/u-boot.itb" 512; blob "$u/boot.scr" 128; }
 card_is_uboot() { cmp -s "$u/u-boot.itb" "$fat/u-boot.itb" && cmp -s "$u/boot.scr" "$fat/boot.scr"; }
 mkcore() { d=$lib/core/$1; mkdir -p "$d"; mkrbf "$d/fpga.rbf" "$(letter "$2")"; blob "$d/fpga.dtbo" 256; echo "$2" > "$d/boot"; }
 running() { mkdir -p "$dt"; printf '%s\0' "$1" > "$dt/de25-nano,core"; printf '%s\0' "$2" > "$dt/de25-nano,boot"; }
-not_running() { rm -rf "$t/proc/device-tree"; }
+not_running() { rm -rf "$dt"; }
 r=0
 reboot_() { r=$((r + 1)); echo "boot-$r" > "$t/proc/sys/kernel/random/boot_id"; rm -rf "$t/run"; }
 selected() { [ -f "$fat/fpga.rbf" ] && cmp -s "$lib/core/$1/fpga.rbf" "$fat/fpga.rbf" && cmp -s "$lib/core/$1/fpga.dtbo" "$t/boot/dtbo/fpga.dtbo" && grep -q "^core=$1\$" "$fat/fpga-core.txt"; }
 flash_is() { cmp -s -n "$(stat -c %s "$lib/hps-image/$1/hps.rpd")" "$t/dev/mtd0" "$lib/hps-image/$1/hps.rpd"; }
 crc() { gzip -1 -c "$1" | tail -c 8 | head -c 4 | od -An -tx4 | tr -d ' \n'; }
-mkdir -p "$fat" "$t/boot/dtbo" "$t/dev" "$t/proc/sys/kernel/random"
+mkdir -p "$fat" "$t/boot/dtbo" "$t/dev" "$t/proc/sys/kernel/random" "$t/proc/device-tree"
+printf 'terasic,de25-nano\000intel,socfpga-agilex5\000' > "$t/proc/device-tree/compatible"
 reboot_
 mkboot base; mkcore base base; mkcore tic base; mkboot other; mkcore odd other; mkuboot
 blob "$fat/u-boot.itb" 512; blob "$fat/boot.scr" 128     # as an older image left them
@@ -212,6 +213,45 @@ expect "no HPS image (no HPS IO hash)" "status: an FPGA-first image, as the fact
 expect "needs to be reflashed" "and no core fits it" -- sh -c "echo n | sh '$here/de25-fpga' select base"
 rm -rf "$lib/core/late" "$lib/core/stray" "$lib/core/lost" "$lib/core/broken"
 dd if="$lib/hps-image/base/hps.rpd" of="$t/dev/mtd0" conv=notrunc status=none; fpga disable >/dev/null
+
+echo "# Safety"
+# On another machine, /dev/mtd0 is its own flash (a PC's firmware, in a chroot made from a card).
+cp "$t/dev/mtd0" "$t/mtd0.before"; mv "$t/proc/device-tree/compatible" "$t/compatible.aside"
+expect "Flash: factory contents" "on another machine, its /dev/mtd0 is not taken for the board's flash" -- fpga status
+refuse "flash-restore refuses on another machine" -- fpga flash-restore --yes
+fpga flash-write --yes other >/dev/null 2>&1 || :
+cmp -s "$t/mtd0.before" "$t/dev/mtd0" || bad "flash-write on another machine wrote its /dev/mtd0"
+ok "flash-write on another machine leaves its /dev/mtd0 alone"
+fpga disable >/dev/null; mv "$t/compatible.aside" "$t/proc/device-tree/compatible"
+mkboot junk; printf '\000\000\000\000' > "$lib/hps-image/junk/hps.rpd"
+refuse "flash-write refuses an HPS image without an HPS IO hash" -- fpga flash-write --yes junk
+cmp -s "$t/mtd0.before" "$t/dev/mtd0" || bad "and the flash was written"
+ok "and the flash is not written"
+rm -rf "$lib/hps-image/junk"
+mv "$t/dev/mtd0" "$t/mtd0.aside"; mkdir "$t/dev/mtd0"
+expect "Flash: cannot be read" "status: a flash that cannot be read" -- fpga status
+expect "cannot read the flash" "select: a read error is not taken for a core that does not fit" -- fpga select --yes base
+[ ! -e "$fat/fpga.rbf" ] && [ ! -e "$fat/write-on-boot.rpd" ] || bad "select changed something after a read error"
+ok "and nothing is changed"
+rmdir "$t/dev/mtd0"; mv "$t/mtd0.aside" "$t/dev/mtd0"
+cp "$lib/hps-image/other/hps.rpd" "$fat/write-on-boot.rpd"; printf 'flash_new_boot=other\n' > "$fat/write-on-boot.txt"
+expect "does not need reflashing" "select of a core that fits where Linux has the flash" -- fpga select base
+[ ! -e "$fat/write-on-boot.rpd" ] || bad "a stale request for a flash write was left on the card"
+ok "and clears a stale request for a flash write"
+fpga disable >/dev/null
+mv "$t/dev/mtd0" "$t/mtd0.aside"
+fpga select --yes base >/dev/null; [ -f "$fat/write-on-boot.rpd" ] || bad "no request on a factory board"
+expect "will not be reflashed" "removing the selected core's package withdraws the waiting reflash" -- fpga hook core-remove base
+[ ! -e "$fat/write-on-boot.rpd" ] && [ ! -e "$fat/fpga.rbf" ] || bad "the request or the core was left"
+ok "and neither the request nor the core is left"
+mv "$t/mtd0.aside" "$t/dev/mtd0"
+mkuboot; cp "$fat/u-boot.itb" "$t/itb.before"; mkdir "$fat/boot.scr.new"
+refuse "a U-Boot upgrade that cannot write the card fails" -- fpga hook u-boot
+cmp -s "$t/itb.before" "$fat/u-boot.itb" && [ ! -e "$fat/u-boot.itb.new" ] || bad "a half-done U-Boot upgrade changed the card"
+ok "and leaves both files on the card as they were"
+rm -r "$fat/boot.scr.new"
+expect "has been updated" "and works once the card can be written" -- fpga hook u-boot
+card_is_uboot || bad "U-Boot not put on the card"
 
 echo "# Restore"
 refuse "flash-restore refuses a file that is not the whole flash" -- fpga flash-restore --yes

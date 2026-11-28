@@ -8,6 +8,7 @@
 #   inner.sh core      NAME HPS-IMAGE VERSION INDIR OUTDIR   INDIR holds fpga.rbf and fpga.dtbo
 #   inner.sh keyring   VERSION KEY OUTDIR                    KEY is the archive's public key
 #   inner.sh kernel    KERNEL-DEB OUTDIR                     the package that names the kernel
+#   inner.sh hps-check HPS-IMAGE-DEB RBF                     no package: the core loads on that image
 set -eu
 umask 022       # the modes in the packages do not depend on who builds them
 here=$(cd "$(dirname "$0")" && pwd)
@@ -90,6 +91,9 @@ if [ "$1" = remove ]; then
     systemctl disable de25-hdmi-init.service >/dev/null 2>&1 || true
 fi
 EOF
+    # It cannot manage release 0.2's boot package, whose HPS image is where it does not look:
+    # an upgrade that cannot remove that package (apt upgrade) keeps the old tools too.
+    EXTRA_FIELDS="Breaks: de25-nano-boot-base (<< 0.3)" \
     control de25-nano-fpga-tools "$version" all "u-boot-menu, mtd-utils, i2c-tools, kmod" \
         "DE25-Nano: de25-fpga, for the FPGA's core image and the flash" <<'EOF'
 de25-fpga chooses the core image that U-Boot loads into the FPGA at boot, and has the
@@ -109,6 +113,17 @@ u-boot)
     install -m 644 "$itb" "$d/u-boot.itb"
     mkimage -A arm64 -T script -C none -n "DE25-Nano boot script" -d "$here/boot/boot.cmd" "$d/boot.scr" >/dev/null
     chmod 644 "$d/boot.scr"
+    # The board's device tree where boot.scr looks for it, for kernels that have it elsewhere
+    # (dtb-link): when this package is installed, and when a kernel is installed or removed.
+    install -m 755 "$here/boot/dtb-link" "$d/dtb-link"
+    install -d "$stage/etc/kernel/postinst.d" "$stage/etc/kernel/prerm.d"
+    for h in postinst:add prerm:remove; do
+        hook=${h%:*}
+        printf '#!/bin/sh\n# From de25-nano-u-boot: see /usr/lib/de25-nano/u-boot/dtb-link.\n[ -x /usr/lib/de25-nano/u-boot/dtb-link ] || exit 0\nexec /usr/lib/de25-nano/u-boot/dtb-link %s "$1"\n' "${h#*:}" \
+            > "$stage/etc/kernel/$hook.d/de25-nano-dtb-link"
+        chmod 755 "$stage/etc/kernel/$hook.d/de25-nano-dtb-link"
+        echo "/etc/kernel/$hook.d/de25-nano-dtb-link" >> "$stage/DEBIAN/conffiles"
+    done
     copyright de25-nano-u-boot <<EOF
 u-boot.itb holds U-Boot (GPL-2.0-or-later), built from Terasic's source, and TF-A
 (BSD-3-Clause), built from Altera's source, at the commits named in u-boot/build.sh of
@@ -117,9 +132,12 @@ directory (one of the patches is from nixos-fpga, MIT; its notice is in the patc
 boot.scr is packages/boot/boot.cmd of that repository (MIT).
 EOF
     script postinst <<'EOF'
-# Put u-boot.itb and boot.scr on the card. The flash is never written here.
+# Put u-boot.itb and boot.scr on the card. The flash is never written here. First the links
+# that this boot.scr needs for kernels from before 7.4-rc4. If those or the card cannot be
+# written, the package is left unconfigured and the card keeps what it had.
 if [ "$1" = configure ]; then
-    de25-fpga hook u-boot || true
+    /usr/lib/de25-nano/u-boot/dtb-link add
+    de25-fpga hook u-boot
 fi
 EOF
     control de25-nano-u-boot "$version" arm64 "de25-nano-fpga-tools (>= 0.3)" \
@@ -188,9 +206,10 @@ board (MIT) with the changes in fpga/ of $home (MIT).
 EOF
     fi
     script postinst <<EOF
-# If this core is the selected one, put the new version where the boot uses it.
+# If this core is the selected one, put the new version where the boot uses it. If the card
+# cannot be written, the package is left unconfigured and the card keeps the version it has.
 if [ "\$1" = configure ]; then
-    de25-fpga hook core-configure $name || true
+    de25-fpga hook core-configure $name
 fi
 EOF
     script prerm <<EOF
@@ -220,7 +239,7 @@ keyring)
         "DE25-Nano: the key and the address of this project's APT archive" <<EOF
 The public key that signs the APT archive of $home,
 and the APT source for it, /etc/apt/sources.list.d/de25-nano.sources. With this package
-installed, "apt update" and "apt upgrade" bring this project's packages up to date
+installed, "apt update" and "apt full-upgrade" bring this project's packages up to date
 together with Debian's.
 EOF
     finish de25-nano-archive-keyring "$version" all "$out"
@@ -228,25 +247,41 @@ EOF
 kernel)
     kdeb=$1; out=$2
     kpkg=$(dpkg-deb -f "$kdeb" Package); kver=$(dpkg-deb -f "$kdeb" Version)
-    # The kernel's release, 7.4.0-rc4-de25-nano-20261126-g3101b7ce0525, gives the version,
-    # 7.4.0~rc4+20261126.17: the kernel's version, the date of its source's last commit, and
-    # the number of the build (the end of the kernel package's version), so that a newer
-    # kernel gives a higher version. The kernel package itself has a new name each time.
-    krel=${kpkg#linux-image-}
-    case $krel in
-    *-de25-nano-[0-9]*) ;;
-    *) echo "inner.sh: $kpkg is not a kernel package of kernel/build.sh" >&2; exit 1 ;;
+    # kernel/build.sh sets the kernel package's version: 7.4.0~rc4+202611260601-1, the
+    # kernel's version, the time of its source's last commit and KERNEL_REVISION. The kernel
+    # package has a new name for each commit; this one's version is the same with a dot,
+    # 7.4.0~rc4+202611260601.1, so it is higher for a newer commit or a higher revision.
+    case $kpkg:$kver in
+    linux-image-*-de25-nano-*:*+[0-9]*-[0-9]*) ;;
+    *) echo "inner.sh: $kpkg $kver is not a kernel package of kernel/build.sh" >&2; exit 1 ;;
     esac
-    rest=${krel#*-de25-nano-}
-    version=$(echo "${krel%%-de25-nano-*}" | tr - '~')+${rest%%-*}.${kver##*-}
+    version=${kver%-*}.${kver##*-}
     copyright linux-image-de25-nano < "$here/../LICENSE"
-    control linux-image-de25-nano "$version" arm64 "$kpkg (= $kver)" \
+    # These kernels have the board's device tree under altera/, which only the boot script of
+    # de25-nano-u-boot 0.5 on looks in.
+    control linux-image-de25-nano "$version" arm64 "$kpkg (= $kver), de25-nano-u-boot (>= 0.5)" \
         "DE25-Nano: the newest kernel built for the board" <<EOF
 Depends on the newest kernel package built by $home,
 so that upgrading this package installs it. A kernel installed that way can be removed
 by "apt autoremove" once a newer one is installed; apt keeps the running kernel.
 EOF
     finish linux-image-de25-nano "$version" arm64 "$out"
+    ;;
+hps-check)
+    deb=$1; rbf=$2
+    # The HPS IO hash, as de25-fpga reads it (core_hash and image_hash there).
+    u32() { od -v -An -tu4 -j "$2" -N 4 "$1" | tr -d ' \n'; }
+    hex() { od -v -An -tx1 -j "$2" -N "$3" "$1" | tr -d ' \n'; }
+    dpkg-deb --fsys-tarfile "$deb" | tar -x -C "$stage" --wildcards './usr/lib/de25-nano/hps-image/*/hps.rpd'
+    rpd=$(ls "$stage"/usr/lib/de25-nano/hps-image/*/hps.rpd)
+    ih=; [ "$(u32 "$rpd" 2097152)" != 2539021715 ] || ih=$(hex "$rpd" 2097992 32)
+    io=$(u32 "$rbf" 1032); ch=; [ "$(u32 "$rbf" "$io")" != 2539021715 ] || ch=$(hex "$rbf" $((io + 884)) 32)
+    if [ -z "$ih" ] || [ "$ih" != "$ch" ]; then
+        echo "inner.sh: the HPS IO hash of the HPS image in $deb (${ih:-none}) is not that of the core $rbf (${ch:-none})." >&2
+        echo "The SoC settings have changed: raise HPS_IMAGE_VERSION in packages/VERSIONS (packages/README.md)." >&2
+        exit 1
+    fi
+    echo "inner.sh: the kept HPS image has the core's HPS IO hash, ${ih%"${ih#????????}"}..."
     ;;
 *)
     echo "inner.sh: unknown kind $kind" >&2; exit 2

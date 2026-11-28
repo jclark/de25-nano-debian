@@ -109,6 +109,9 @@ factory flash contents, when a reflash with an HPS image of that hash is already
 the next boot.
 Otherwise the HPS image to write is the installed one with the core's hash; if none has it,
 the command fails and changes nothing.
+If Linux has the flash but cannot read it, the command fails and changes nothing.
+Where Linux has the flash, a request for a reflash left on the card is stale and is
+removed.
 .IP
 Otherwise the command says that the board needs to be reflashed, and asks.
 On a no it changes nothing.
@@ -135,8 +138,9 @@ may be left out when one is installed.
 This is for bringing a board to a newer build of its HPS image.
 It says what it will do and asks first.
 If the flash already holds exactly that HPS image, the board is not reflashed.
-A selected core that is not known to load on the HPS image being written is deselected:
-one that needs another HPS image, or one that was put on the card by other means.
+A file that is not plainly an HPS image (one without an HPS IO hash) is never written.
+A selected core is deselected when its core image on the card does not carry the HPS IO
+hash of the HPS image being written, or when its hash cannot be read.
 .TP
 .BR flash-restore " [\fIfile\fR]"
 Reflash the board with saved flash contents, from Linux, and stop a core being loaded at
@@ -156,7 +160,8 @@ itself and is loaded at the next boot, as a new kernel is.
 If the new version needs a different HPS image, the card keeps the version it has, and
 the upgrade says what to do.
 Removing the package of the selected core has the effect of
-.BR disable .
+.BR disable ,
+which withdraws a reflash waiting for the next boot too.
 .PP
 When
 .B de25-nano-u-boot
@@ -167,6 +172,11 @@ and
 on the card are renewed and take effect at the next boot; the U-Boot that was there is
 kept as
 .BR u-boot-previous.itb .
+Both files, or the core image and its overlay, are copied and checked before either is
+replaced.
+If the card cannot be written, the upgrade fails and the card keeps what it had;
+.B dpkg \-\-configure \-a
+tries again.
 When an HPS image package is upgraded, nothing happens until the board is reflashed with
 .BR flash-write .
 .SH WITHOUT A CORE
@@ -215,6 +225,12 @@ U-Boot applies it only when the core image has loaded.
 .I /dev/mtd0
 The flash, when the chip has handed it to the SoC.
 Not there with the factory contents.
+Taken for the board's flash only when
+.I /proc/device-tree/compatible
+names
+.BR terasic,de25-nano :
+on another machine, such as a PC with a chroot made from a card, it can be that machine's
+own firmware flash, and it is never read or written.
 .TP
 .IR /boot/firmware/write-on-boot.rpd ", " /boot/firmware/write-on-boot.txt
 A flash write waiting for the next boot: the new contents, and their checksum.

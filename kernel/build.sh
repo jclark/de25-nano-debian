@@ -23,6 +23,11 @@ mkdir -p "$work" "$out"
 
 LINUX_REPO=${LINUX_REPO:-https://github.com/jclark/linux}
 LINUX_BRANCH=${LINUX_BRANCH:-de25-nano-mainline/v7.4}
+# The end of the kernel package's version. Raise it when the kernel is built again from the
+# same commit of its source but something else has changed (de25-nano.fragment, this script,
+# the Dockerfile): the package then keeps its name, and only a higher version makes boards
+# upgrade to it. packages/check-versions.sh checks that at a release.
+KERNEL_REVISION=1
 
 # --head: print the commit the branch is at, or nothing if there is no answer. The Makefile
 # uses it to tell whether the kernel has to be built again.
@@ -55,10 +60,12 @@ else
 fi
 git -C "$work/linux" log -1 --format='kernel source: %h %s'
 
-# The date of the source's last commit goes into the kernel's release name, before the commit
-# id that the kernel build adds: 7.4.0-rc2-de25-nano-20261113-g6f97abefdd47. Releases then
-# sort by age, so that on the board the newest installed kernel is the boot menu's default.
-stamp=$(git -C "$work/linux" log -1 --format=%cd --date=format:%Y%m%d)
+# The time of the source's last commit (UTC, to the minute) goes into the kernel's release
+# name, before the commit id that the kernel build adds:
+# 7.4.0-rc4-de25-nano-202611260601-g3101b7ce0525. Releases then sort by age, so that on the
+# board the newest installed kernel is the boot menu's default. The package's version is
+# made from the same: 7.4.0~rc4+202611260601-1, with KERNEL_REVISION at the end.
+stamp=$(TZ=UTC git -C "$work/linux" log -1 --format=%cd --date=format-local:%Y%m%d%H%M)
 
 # Packages of an earlier build would be picked up below.
 rm -f "$work"/linux-image-*.deb "$work"/linux-libc-dev_*.deb "$work"/linux-upstream_*
@@ -77,8 +84,12 @@ build='
     mk olddefconfig
     # Build profiles: no linux-headers package (it would need arm64 libraries on the build
     # machine) and no debug symbols package (large).
+    # The version is set here, not left to the kernel build, whose number counts the builds in
+    # this work tree and starts again from 1 in a new one.
+    pkgversion=$(make -s kernelversion | tr - "~")+$stamp-$rev
     DEB_BUILD_PROFILES="pkg.linux-upstream.nokernelheaders pkg.linux-upstream.nokerneldbg" \
     KDEB_CHANGELOG_DIST=trixie DEBFULLNAME="Local build" DEBEMAIL=nobody@localhost \
+    KDEB_PKGVERSION=$pkgversion \
         mk -j"$jobs" bindeb-pkg
     cp "$obj/.config" "$top/out/kernel/config"
     cp "$obj/Module.symvers" "$top/out/kernel/Module.symvers"
@@ -109,11 +120,11 @@ if [ $native = yes ] && ! install --version 2>/dev/null | grep -q 'GNU coreutils
 fi
 if [ $native = yes ]; then
     echo "kernel/build.sh: building on this machine, with $(${cross}gcc --version | head -n 1)"
-    (cd "$work/linux" && top=$top stamp=$stamp ARCH=arm64 CROSS_COMPILE=$cross sh -euc "$build")
+    (cd "$work/linux" && top=$top stamp=$stamp rev=$KERNEL_REVISION ARCH=arm64 CROSS_COMPILE=$cross sh -euc "$build")
 else
     echo "kernel/build.sh: building in the container (not every tool of kernel/Dockerfile is on this machine)"
     docker build -q -t de25-nano-kernel "$top/kernel" >/dev/null
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e top="$top" -e stamp="$stamp" \
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e top="$top" -e stamp="$stamp" -e rev="$KERNEL_REVISION" \
         -v "$top":"$top" -w "$work/linux" de25-nano-kernel sh -euc "$build"
 fi
 # dpkg-buildpackage leaves the packages beside the build directory.
@@ -129,12 +140,17 @@ done
 # de25-fpga writes, only if the tree describes the flash under the controller that U-Boot
 # enables (an rc4 build without the flash node booted fine and had no /dev/mtd0).
 dtb=altera/socfpga_agilex5_de25_nano.dtb
+# Always from the package itself, with dpkg-deb from the container when this machine has none;
+# never a board.dtb left by an earlier build.
+rm -f "$work/board.dtb"
 if command -v dpkg-deb >/dev/null; then
-    pkg=$(dpkg-deb -f "$deb" Package)
-    dpkg-deb --fsys-tarfile "$deb" | tar -xO "./usr/lib/${pkg}/$dtb" > "$work/board.dtb" 2>/dev/null || :
+    debx() { dpkg-deb "$@"; }
 else
-    cp "$work/linux-obj/arch/arm64/boot/dts/$dtb" "$work/board.dtb" 2>/dev/null || :
+    docker build -q -t de25-nano-kernel "$top/kernel" >/dev/null
+    debx() { docker run --rm -i -v "$top":"$top" de25-nano-kernel dpkg-deb "$@"; }
 fi
+pkg=$(debx -f "$deb" Package)
+debx --fsys-tarfile "$deb" | tar -xO "./usr/lib/${pkg}/$dtb" > "$work/board.dtb" 2>/dev/null || :
 [ -s "$work/board.dtb" ] || { echo "kernel/build.sh: the package has no $dtb" >&2; exit 1; }
 for s in __symbols__ cdns,qspi-nor jedec,spi-nor fixed-partitions; do
     grep -q -a -F "$s" "$work/board.dtb" ||

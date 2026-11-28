@@ -1,10 +1,11 @@
 # The APT archive on GitHub Pages, https://jclark.github.io/de25-nano-debian/, made from the
 # packages of the latest release (packages/README.md, "The APT archive"). It runs when a
-# release is published, and by hand: gh workflow run apt-archive.yml
+# release is published, and by hand on main: gh workflow run apt-archive.yml
 #
 # Needs the secret APT_SIGNING_KEY: the archive key's signing subkey, armored, without a
 # passphrase. packages/apt-archive.sh checks the signatures against the public key in
-# packages/archive-keyring/.
+# packages/archive-keyring/. The job runs in the github-pages environment, whose rules say
+# which refs may deploy: main, and the release tags (v*).
 name: APT archive
 
 on:
@@ -20,20 +21,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  archive:
+    # The signing key is used only for a release, or by hand on main: not on another branch.
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download the packages of the latest release
+      - name: Download the packages of the latest release, and check them
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           tag=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
           echo "release $tag"
-          gh release download "$tag" --repo "$REPO" --pattern '*.deb' --dir debs
-          ls -l debs
+          gh release download "$tag" --repo "$REPO" --pattern '*.deb' --pattern SHA256SUMS --dir debs
+          cd debs
+          # Every .deb is one the release's checksums name, with those contents.
+          for f in *.deb; do
+            grep -q "  $f\$" SHA256SUMS || { echo "$f is not in the release's SHA256SUMS" >&2; exit 1; }
+          done
+          grep '\.deb$' SHA256SUMS | sha256sum -c -
+          rm SHA256SUMS
 
       - name: Make the archive and sign it
         env:
@@ -49,15 +65,5 @@ jobs:
         with:
           path: site
 
-  deploy:
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

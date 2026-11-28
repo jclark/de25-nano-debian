@@ -32,8 +32,9 @@ keyring=$top/out/packages/de25-nano-archive-keyring_${KEYRING_VERSION}_all.deb
 [ -f "$keyring" ] || fail "no $keyring: the archive's key is not in packages/archive-keyring/"
 kmeta=$(ls "$top"/out/packages/linux-image-de25-nano_*_arm64.deb 2>/dev/null | head -n 1)
 [ -n "$kmeta" ] || fail "no linux-image-de25-nano package in out/packages"
-dpkg-deb -f "$kmeta" Depends | grep -q "^$(dpkg-deb -f "$kdeb" Package) (= " ||
-    fail "$kmeta does not depend on the kernel package $kdeb"
+want="$(dpkg-deb -f "$kdeb" Package) (= $(dpkg-deb -f "$kdeb" Version))"
+[ "$(dpkg-deb -f "$kmeta" Depends | sed 's/,.*//')" = "$want" ] ||
+    fail "$kmeta does not depend on $want, the kernel package $kdeb"
 out=$top/out/release-$version
 mkdir -p "$out"
 for f in "$out"/*; do

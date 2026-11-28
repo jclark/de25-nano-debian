@@ -77,10 +77,19 @@ confirm() {     # confirm QUESTION: ask on the terminal, unless --yes was given
     read -r answer || answer=
     case $answer in y|Y|yes) echo ;; *) echo "Nothing was changed." >&2; exit 1 ;; esac
 }
-put() {         # put FROM TO: copy, compare, and only then replace TO
-    cp "$1" "$2.new"
-    cmp -s "$1" "$2.new" || { rm -f "$2.new"; fail "copying $1 to ${2%/*} failed"; }
-    mv "$2.new" "$2"
+put() {         # put FROM TO [FROM TO]...: copy and compare each, and only then replace them
+    k=0
+    for x in "$@"; do
+        k=$((k + 1))
+        if [ $((k % 2)) -eq 1 ]; then from=$x; continue; fi
+        if ! cp "$from" "$x.new" 2>/dev/null || ! cmp -s "$from" "$x.new"; then
+            k=0
+            for y in "$@"; do k=$((k + 1)); [ $((k % 2)) -eq 1 ] || rm -f "$y.new" 2>/dev/null || :; done
+            fail "copying $from to ${x%/*} failed: nothing was replaced"
+        fi
+    done
+    k=0
+    for x in "$@"; do k=$((k + 1)); [ $((k % 2)) -eq 1 ] || mv "$x.new" "$x"; done
 }
 version_of() {  # version_of PACKAGE: its version, or nothing
     [ -n "$root" ] || dpkg-query -W -f='${Version}' "$1" 2>/dev/null || true
@@ -109,6 +118,9 @@ need_boot() {
     size=$(stat -c %s "$(boot_dir "$1")/hps.rpd")
     [ "$size" -gt 0 ] && [ "$size" -le $flash_bytes ] && [ $((size % 4)) -eq 0 ] ||
         fail "$(boot_dir "$1")/hps.rpd has an unusable size ($size bytes)"
+    # Only a file that is plainly an HPS image is ever written to the flash.
+    [ -n "$(image_hash "$(boot_dir "$1")/hps.rpd")" ] ||
+        fail "$(boot_dir "$1")/hps.rpd is not an HPS image (it has no HPIO section with an HPS IO hash)"
 }
 need_uboot() {
     for f in u-boot.itb boot.scr; do
@@ -139,9 +151,14 @@ selected_core() {
     name=$(sed -n 's/^core=//p' "$selected_txt" 2>/dev/null) || name=
     echo "${name:-unknown}"
 }
-flash_handed_over() { [ -e "$mtd" ]; }
+# The flash is this board's only on a DE25-Nano: on another machine /dev/mtd0 can be its own
+# firmware flash (a PC's, say, in a chroot made from a card), which must never be touched.
+on_board() { tr '\000' '\n' < "$root/proc/device-tree/compatible" 2>/dev/null | grep -qx 'terasic,de25-nano'; }
+flash_handed_over() { [ -e "$mtd" ] && on_board; }
+# The flash can be read where its HPIO section is (0x200000); an error is not an empty hash.
+flash_readable() { [ -r "$mtd" ] && od -An -tx1 -j 2097152 -N 4 "$mtd" >/dev/null 2>&1; }
 flash_holds() {  # flash_holds FILE: the flash starts with exactly these bytes
-    [ -r "$mtd" ] && cmp -s -n "$(stat -c %s "$1")" "$mtd" "$1"
+    flash_handed_over && [ -r "$mtd" ] && cmp -s -n "$(stat -c %s "$1")" "$mtd" "$1"
 }
 flash_boot() {   # the installed HPS image the flash holds exactly, or nothing
     for b in $(boot_names); do
@@ -210,10 +227,9 @@ fits() {
 
 # ---- Changing things
 
-put_core() {    # put_core NAME: put the core where the boot uses it
+put_core() {    # put_core NAME: put the core where the boot uses it, both files or neither
     mkdir -p "$dtbo"
-    put "$(core_dir "$1")/fpga.dtbo" "$dtbo/fpga.dtbo"
-    put "$(core_dir "$1")/fpga.rbf" "$fat/fpga.rbf"
+    put "$(core_dir "$1")/fpga.rbf" "$fat/fpga.rbf" "$(core_dir "$1")/fpga.dtbo" "$dtbo/fpga.dtbo"
     printf 'core=%s\nboot=%s\nboot_id=%s\n' "$1" "$(core_boot "$1")" "$(boot_id)" > "$selected_txt"
     menu_update
     sync
@@ -230,12 +246,12 @@ card_put() {    # put them there, keeping the U-Boot that was there
     if [ -f "$fat/u-boot.itb" ] && ! cmp -s "$uboot_dir/u-boot.itb" "$fat/u-boot.itb"; then
         cp "$fat/u-boot.itb" "$fat/u-boot-previous.itb"
     fi
-    put "$uboot_dir/boot.scr" "$fat/boot.scr"
-    put "$uboot_dir/u-boot.itb" "$fat/u-boot.itb"
+    put "$uboot_dir/u-boot.itb" "$fat/u-boot.itb" "$uboot_dir/boot.scr" "$fat/boot.scr"
     sync
 }
 remove_request() { rm -f "$request" "$request.new" "$request_txt" "$failed"; }
 mtd_write() {    # mtd_write FILE: write and verify, from Linux
+    on_board || fail "this is not a DE25-Nano (no terasic,de25-nano in /proc/device-tree/compatible): $mtd is not written"
     if [ -n "$root" ]; then
         dd if="$1" of="$mtd" conv=notrunc status=none
     else
@@ -243,7 +259,8 @@ mtd_write() {    # mtd_write FILE: write and verify, from Linux
     fi
 }
 need_whole_flash() {
-    [ -r "$mtd" ] || fail "cannot read $mtd"
+    on_board || fail "this is not a DE25-Nano (no terasic,de25-nano in /proc/device-tree/compatible): $mtd is not written"
+    flash_readable || fail "cannot read $mtd"
     [ -n "$root" ] || [ "$(cat /sys/class/mtd/mtd0/size)" = $flash_bytes ] ||
         fail "$mtd is not the whole $flash_bytes-byte flash"
 }
@@ -336,8 +353,14 @@ select)
     need_core "$arg"
     need_fat
     boot=$(core_boot "$arg")
+    if flash_handed_over && ! flash_readable; then
+        fail "cannot read the flash ($mtd), so it cannot be seen whether the \"$arg\" core fits: nothing was changed"
+    fi
     if fits "$(core_dir "$arg")/fpga.rbf"; then
         put_core "$arg"
+        # Linux has the flash: a request for U-Boot to write it is stale, and could act on
+        # another board that this card is moved to.
+        if flash_handed_over; then remove_request; fi
         echo "The \"$arg\" FPGA core will be loaded from the next boot on."
         if ! flash_handed_over && [ -n "$(pending_boot)" ]; then
             echo "The board will still be reflashed at that boot, as asked earlier."
@@ -473,6 +496,8 @@ status)
         echo "Flash: factory contents (not readable from Linux)"
     elif [ ! -r "$mtd" ]; then
         echo "Flash: run status with sudo to see what it holds"
+    elif ! flash_readable; then
+        echo "Flash: cannot be read ($mtd)"
     else
         fh=$(flash_hash)
         b=$(flash_boot)
@@ -558,9 +583,10 @@ EOF
     fi
     ;;
 hook)
-    # For the maintainer scripts of the packages. Nothing here may fail a package
-    # installation, nothing happens where the card is not mounted (an image being built),
-    # and the flash is never written.
+    # For the maintainer scripts of the packages. Nothing happens where the card is not
+    # mounted (an image being built), and the flash is never written. u-boot and
+    # core-configure fail when the card cannot be written, so that dpkg says so and configures
+    # the package again later (dpkg --configure -a); the card then keeps what it had.
     fat_mounted || exit 0
     case $hook in
     u-boot)
@@ -591,6 +617,10 @@ EOF
         # version in place.
         [ -n "$arg" ] && [ "$(selected_core)" = "$arg" ] || exit 0
         [ -f "$(core_dir "$arg")/fpga.rbf" ] || exit 0
+        if flash_handed_over && ! flash_readable; then
+            echo "de25-fpga: cannot read the flash ($mtd): the board keeps loading the version of \"$arg\" it has."
+            exit 0
+        fi
         if cmp -s "$(core_dir "$arg")/fpga.rbf" "$fat/fpga.rbf" &&
            cmp -s "$(core_dir "$arg")/fpga.dtbo" "$dtbo/fpga.dtbo"; then
             exit 0
@@ -610,6 +640,11 @@ EOF
         [ -n "$arg" ] && [ "$(selected_core)" = "$arg" ] || exit 0
         remove_core
         echo "de25-fpga: \"$arg\" was the selected FPGA core: none will be loaded from the next boot on."
+        # As with disable: a reflash that was waiting for the next boot is withdrawn with it.
+        if [ -f "$request" ]; then
+            remove_request
+            echo "de25-fpga: the board will not be reflashed at the next boot."
+        fi
         ;;
     esac
     ;;

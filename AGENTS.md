@@ -29,8 +29,8 @@ Order:
   `fpga/build.sh` (stage 2 only).
 - `fpga/build.sh` needs `out/u-boot/u-boot-spl-dtb.hex` only for its last step. If Task B has
   not finished by then it stops with a message; run it again and it carries on.
-- `packages/build.sh` next, then `sdimage/build.sh` last. Without Task F they make only the
-  tools and U-Boot packages, and the image without the HPS image and the core.
+- `packages/build.sh` next, then `sdimage/build.sh` last. Without Task F they make all the
+  packages but the HPS image and the core, and the image without those two.
 - Do not edit a build script while it is running: the shell reads it as it goes.
 - A new file that a task is made from needs no entry in the Makefile if it is in the task's
   directory; a dependency on another directory does.

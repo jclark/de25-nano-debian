@@ -40,6 +40,39 @@ for f in "$debs"/*.deb; do
 done
 [ $n -gt 0 ] || fail "no .deb files in $debs"
 
+# A release's packages are signed and served together, so they must be the whole set: the
+# packages every board needs, and whatever one of this project's packages depends on in
+# another, with the version it names.
+have=$(mktemp); trap 'rm -f "$have"' EXIT
+for f in "$out"/pool/main/*.deb; do
+    echo "$(dpkg-deb -f "$f" Package) $(dpkg-deb -f "$f" Version)"
+    dpkg-deb -f "$f" Provides | tr ',' '\n' | sed -n 's/^ *\([^ (]\{1,\}\).*/\1 -/p'
+done > "$have"
+for p in de25-nano-archive-keyring linux-image-de25-nano de25-nano-fpga-tools de25-nano-u-boot \
+         'de25-nano-hps-image-*' 'de25-nano-core-*'; do
+    found=no
+    while read -r name v; do case $name in $p) [ "$v" = - ] || found=yes ;; esac; done < "$have"
+    [ $found = yes ] || fail "no package $p among the .deb files: not a whole release"
+done
+for f in "$out"/pool/main/*.deb; do
+    for dep in $(dpkg-deb -f "$f" Depends | tr -d ' ' | tr ',' ' '); do
+        dep=${dep%%|*}; name=${dep%%(*}
+        case $name in de25-nano-*|linux-image-*) ;; *) continue ;; esac
+        rel=; case $dep in *'('*) rel=${dep#*(}; rel=${rel%)} ;; esac
+        op=$(echo "$rel" | sed 's/[^<>=].*//'); ver=${rel#"$op"}
+        ok=no
+        while read -r pn v; do
+            [ "$pn" = "$name" ] || continue
+            if [ -z "$rel" ]; then ok=yes
+            elif [ "$v" != - ]; then
+                case $op in '<<') o=lt ;; '>>') o=gt ;; *) o=$op ;; esac
+                if dpkg --compare-versions "$v" "$o" "$ver"; then ok=yes; fi
+            fi
+        done < "$have"
+        [ $ok = yes ] || fail "$(dpkg-deb -f "$f" Package) depends on $dep, which is not among the .deb files"
+    done
+done
+
 cd "$out"
 p=dists/$suite/main/binary-arm64/Packages
 apt-ftparchive packages pool/main > "$p"
@@ -63,7 +96,7 @@ if [ $sign = yes ]; then
     r=dists/$suite/Release
     gpg --batch --yes --clearsign -o "dists/$suite/InRelease" "$r"
     gpg --batch --yes --armor --detach-sign -o "dists/$suite/Release.gpg" "$r"
-    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp" "$have"' EXIT
     gpg --batch --dearmor < "$key" > "$tmp/key.gpg"
     gpgv --keyring "$tmp/key.gpg" "dists/$suite/InRelease" 2>&1 ||
         fail "InRelease is not signed by $key"

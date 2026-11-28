@@ -93,7 +93,7 @@ and the card.
 | What | Must fit | How it is kept so |
 |---|---|---|
 | The core image, on the card | The SoC settings in the flash's HPS image: the chip refuses a core image built for other settings, and the board then cannot restart until it is power cycled | The settings have a name, `base`, which is in the name of the HPS image package, `de25-nano-hps-image-base`. Every core package depends on the HPS image it was built for, and `de25-fpga select` puts a core on the card only when it fits the flash, or has the flash written to fit. |
-| `u-boot.itb` and `boot.scr`, on the card | The SPL in the flash: the same U-Boot source | The three are one package and are put in place together, whenever the flash is written. |
+| `u-boot.itb` and `boot.scr`, on the card | The SPL in the flash: the same U-Boot source | `u-boot.itb` and `boot.scr` come from one package, `de25-nano-u-boot`, and are copied to the card together whenever it is installed or upgraded. They work behind any SPL built from that source, the factory flash's included, so the flash is not written for a new U-Boot. |
 | The overlay, on the card | The core image | Both come from one package and are copied together. U-Boot applies the overlay only if the core image loaded. |
 
 One command, `de25-fpga`, looks after all of it (`man de25-fpga`). What a person wants is

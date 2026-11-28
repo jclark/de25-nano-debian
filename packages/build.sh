@@ -20,14 +20,13 @@
 # with the version named there is kept, not made again: a rebuild gives an HPS image that
 # differs in a few bytes, and boards whose flash holds the old one would be told to write it
 # again for nothing. Raise HPS_IMAGE_VERSION when the SoC settings, the SPL or the Quartus
-# version change; REBUILD_HPS_IMAGE=1 makes it again regardless. The first time after the
-# boot package was split (release 0.2), the HPS image is taken from the boot package of the
-# same version, de25-nano-boot-<name>_<version>_arm64.deb, if out/packages has it.
+# version change; REBUILD_HPS_IMAGE=1 makes it again regardless. A kept one must carry the
+# HPS IO hash of the core being packaged, and have its .hps.jic beside it.
 set -eu
 top=$(cd "$(dirname "$0")/.." && pwd)
 out=$top/out/packages
 fail() { echo "packages/build.sh: $*" >&2; exit 1; }
-[ $# -eq 0 ] || { sed -n '2,25p' "$0"; exit 2; }
+[ $# -eq 0 ] || { sed -n '2,24p' "$0"; exit 2; }
 . "$top/packages/VERSIONS"
 boot=$(cat "$top/fpga/BOOT_NAME")
 mkdir -p "$out"
@@ -72,18 +71,12 @@ fi
 
 deb=$out/de25-nano-hps-image-${boot}_${HPS_IMAGE_VERSION}_arm64.deb
 jic=$out/de25-nano-hps-image-${boot}_$HPS_IMAGE_VERSION.hps.jic
-old=$out/de25-nano-boot-${boot}_${HPS_IMAGE_VERSION}_arm64.deb
-oldjic=$out/de25-nano-boot-${boot}_$HPS_IMAGE_VERSION.hps.jic
 if [ -f "$deb" ] && [ -z "${REBUILD_HPS_IMAGE:-}" ]; then
     echo "packages/build.sh: $deb is kept (see the top of this script)"
-elif [ -f "$old" ] && [ -f "$oldjic" ] && [ -z "${REBUILD_HPS_IMAGE:-}" ]; then
-    echo "packages/build.sh: the HPS image is taken from $old (see the top of this script)"
-    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-    dpkg-deb --fsys-tarfile "$old" | tar -xO "./usr/lib/de25-nano/boot/$boot/hps.rpd" > "$tmp/hps.rpd"
-    [ -s "$tmp/hps.rpd" ] || fail "no hps.rpd in $old"
-    rm -f "$out"/de25-nano-hps-image-"${boot}"_*.deb "$out"/de25-nano-hps-image-"${boot}"_*.hps.jic
-    inner hps-image "$boot" "$HPS_IMAGE_VERSION" "$tmp/hps.rpd" "$out"
-    cp "$oldjic" "$jic"
+    [ -f "$jic" ] || fail "no $jic beside it, which a release carries: put it there, or REBUILD_HPS_IMAGE=1"
+    # The kept HPS image must be one the core being packaged loads on: if not, the SoC
+    # settings have changed and HPS_IMAGE_VERSION was not raised.
+    inner hps-check "$deb" "$f/fpga.rbf"
 else
     rm -f "$out"/de25-nano-hps-image-"${boot}"_*.deb "$out"/de25-nano-hps-image-"${boot}"_*.hps.jic
     inner hps-image "$boot" "$HPS_IMAGE_VERSION" "$f/hps.rpd" "$out"

@@ -86,12 +86,21 @@ sudo reboot
 ```
 
 `full-upgrade` rather than `upgrade`, because a release sometimes replaces one package by
-another. A new kernel and a new version of the selected core take effect at that reboot.
-`sudo apt autoremove`, after the reboot, removes the old kernels; it keeps the running one. The flash is never written by an update. If a release has a new HPS
-image that needs the flash written, the installation says so, and `sudo de25-fpga
-flash-write` does it when you choose; the release notes say when that is the case.
+another, which `upgrade` does not do; it would hold those packages back. A new kernel and a
+new version of the selected core take effect at that reboot. The flash is never written by
+an update. If a release has a new HPS image that needs the flash written, the installation
+says so, and `sudo de25-fpga flash-write` does it when you choose; the release notes say
+when that is the case.
 
-A card written from release 0.2 or earlier does not know the archive yet. Download
+Old kernels stay in the boot menu as its later entries. `sudo apt autoremove`, after the
+reboot, removes those that came from the archive; it keeps the running one. A kernel
+installed by name stays until it is removed by name, once `uname -r` shows the new one:
+
+```
+sudo apt remove linux-image-<release>
+```
+
+A card written from release 0.2 does not know the archive yet. Download
 `de25-nano-archive-keyring_<version>_all.deb` from the
 [releases page](https://github.com/jclark/de25-nano-debian/releases) to the board, then:
 
@@ -103,8 +112,19 @@ sudo apt full-upgrade
 sudo reboot
 ```
 
+The kernel that card came with, 7.4-rc3, stays as the second entry of the boot menu until it
+is removed as above: `sudo apt remove
+linux-image-7.4.0-rc3-de25-nano-20261116-gb4c2f4ca452e`. A card written from release 0.1
+has none of these packages: write a new card.
+
 Installing a release's `.deb` files by hand still works too: download them from the
-releases page to the board and run `sudo apt install ./*.deb`.
+releases page to the board and run `sudo apt install ./*.deb`. The kernel is then installed
+by name, and stays until it is removed by name.
+
+If the board does not start after an update that brought a new U-Boot (the update says
+"U-Boot on the SD card has been updated"), the U-Boot it had is still on the card. On
+another computer, rename `u-boot-previous.itb` on the card's `FIRMWARE` drive to
+`u-boot.itb`, and put the card back.
 
 ## Going back
 

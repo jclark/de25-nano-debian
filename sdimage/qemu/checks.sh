@@ -23,11 +23,9 @@ for p in de25-nano-fpga-tools de25-nano-u-boot $pkgs "linux-image-$KREL" linux-i
     has "package $p is installed" '^ii' dpkg-query -W -f='${db:Status-Abbrev}\n' "$p"
 done
 has "the kernel is marked as installed automatically" "^linux-image-$KREL\$" apt-mark showauto
-# An image built before the archive's key was in the repository has no APT source for it.
-if [ -f /usr/share/keyrings/de25-nano-archive-keyring.asc ]; then
-    has "apt has the project's archive as a source" 'jclark.github.io/de25-nano-debian/dists/trixie/InRelease' \
-        sudo apt-get update --print-uris
-fi
+has "package de25-nano-archive-keyring is installed" '^ii' dpkg-query -W -f='${db:Status-Abbrev}\n' de25-nano-archive-keyring
+has "apt has the project's archive as a source" 'jclark.github.io/de25-nano-debian/dists/trixie/InRelease' \
+    sudo apt-get update --print-uris
 run "the man page is there" man -w de25-fpga
 has "de25-hdmi-init.service is enabled" 'enabled' systemctl is-enabled de25-hdmi-init.service
 has "and was skipped: no core has enabled its I2C controller" 'ConditionResult=no' systemctl show -p ConditionResult de25-hdmi-init.service
@@ -49,9 +47,10 @@ if [ "$1" = first ] && [ $full = yes ]; then
     run "the overlay is where the boot menu looks" cmp $lib/core/base/fpga.dtbo /boot/dtbo/fpga.dtbo
     run "the boot menu names the overlay" grep -q 'fdtoverlays .*/boot/dtbo/fpga.dtbo' /boot/extlinux/extlinux.conf
     has "status shows the waiting write" 'Reflash: at the next boot (de25-nano-hps-image-base)' sudo de25-fpga status
-    has "installing the packages again on the running system works" 'Setting up de25-nano-u-boot' \
-        sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall /tmp/de25-nano-fpga-tools_*.deb \
-        /tmp/de25-nano-u-boot_*.deb /tmp/de25-nano-hps-image-*.deb /tmp/de25-nano-core-*.deb
+    run "installing the packages again on the running system works" sh -c \
+        'sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall /tmp/de25-nano-fpga-tools_*.deb \
+         /tmp/de25-nano-u-boot_*.deb /tmp/de25-nano-hps-image-*.deb /tmp/de25-nano-core-*.deb > /tmp/reinstall.log 2>&1'
+    has "and the U-Boot package was configured again" 'Setting up de25-nano-u-boot' cat /tmp/reinstall.log
     run "and the request for the flash write is still there" cmp $lib/hps-image/base/hps.rpd $fat/write-on-boot.rpd
     run "the core is still selected after that" sh -c "sudo de25-fpga status | grep -q 'Selected core: base'"
     run "the kernel package installs again" sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall /tmp/linux-image-*.deb
