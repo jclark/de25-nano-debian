@@ -191,6 +191,9 @@ Seconds. Check the result:
   which can also hold release 0.2's boot package, which they replace):
   `sudo apt install ./*.deb`, then `sudo de25-fpga status`.
 - `apt/test.sh`, for the commands of the APT archive ([apt/README.md](../apt/README.md)).
+- `packages/release-test.sh`, after a change to `release.sh` or what it uses: `make release`
+  and `apt/add` end to end, against a scratch clone and a stand-in for GitHub (about twenty
+  minutes).
 
 A core of a derived design:
 

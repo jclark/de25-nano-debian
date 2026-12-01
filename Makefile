@@ -7,6 +7,8 @@
 #   make u-boot | kernel | fpga | packages | image
 #                    one task, and whatever it needs that is out of date
 #   make example     the example design built on the base (fpga/example)
+#   make upgrade-test  upgrade release 0.2's card to these packages in a chroot, and check it
+#                    (OLD=<image> for another release's card)
 #   make release VERSION=v0.4
 #                    the files of a release with a card image, in out/release-v0.4/
 #   make release VERSION=v0.3.1 NEW="de25-nano-u-boot"
@@ -27,7 +29,7 @@
 
 SHELL := /bin/sh
 .DELETE_ON_ERROR:
-.PHONY: all u-boot kernel fpga packages image test example release FORCE
+.PHONY: all u-boot kernel fpga packages image test example release upgrade-test FORCE
 all: image
 
 # run LETTER COMMAND: run a task with its output in a log
@@ -112,6 +114,10 @@ test: $(TESTED)
 $(TESTED): $(IMAGE) sdimage/qemu-test.sh $(call src,sdimage/qemu)
 	$(call run,T,sdimage/qemu-test.sh $(IMAGE))
 	@touch $@
+
+# ---- An earlier release's card upgraded to these packages (sdimage/upgrade-test.sh)
+upgrade-test: $(PACKAGES)
+	$(call run,U,sdimage/upgrade-test.sh $(OLD))
 
 # ---- The files of a release. packages/release.sh builds and tests the image of a release
 # itself, from the packages it is made of.

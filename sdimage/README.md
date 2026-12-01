@@ -145,6 +145,20 @@ run ends with `RESULT: all checks passed`. `sdimage/qemu-test.sh IMAGE PACKAGES`
 another image with the kernel and packages it was made from, in the directory `PACKAGES`:
 `packages/release.sh` does that with the image of a release.
 
+### Testing an upgrade of an earlier card
+
+```
+make upgrade-test
+```
+
+A few minutes. `sdimage/upgrade-test.sh` takes release 0.2's card image (or another,
+`OLD=<image>`), and in an arm64 chroot made from it upgrades it to the packages in `out/`,
+six ways: as `install.md` says, with `full-upgrade` alone, by hand, with a core selected,
+without the FPGA packages, and with `apt upgrade`. After each it checks dpkg's state, that
+every boot menu entry finds the board's device tree, that the card has the new U-Boot, and
+`de25-fpga status`. A good run ends with `RESULT: all checks passed`. The chroot has a `/dev`
+of its own, with no flash device: never give it this machine's.
+
 QEMU has no model of this board's SoC, so nothing before the kernel runs there: not the SPL,
 U-Boot, `boot.scr`, the flash or the FPGA, nor any of the board's own hardware. Those need
 a board. The script uses `qemu-system-aarch64` and `mtools` if this machine has them, and

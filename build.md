@@ -146,6 +146,7 @@ and keeps its output in `work/logs/`.
 | `make u-boot`, `make kernel`, `make fpga`, `make packages`, `make image` | One task, and whatever it needs that is out of date |
 | `make test` | The image, and [the test in QEMU](sdimage/README.md#testing-the-image-without-a-board), which checks it from the kernel upwards. What comes before the kernel, and the board's own hardware, can only be tested on a board. |
 | `make example` | The example design built on the base |
+| `make upgrade-test` | Release 0.2's card upgraded to these packages in a chroot, six ways ([sdimage/README.md](sdimage/README.md#testing-an-upgrade-of-an-earlier-card)) |
 | `make release VERSION=v0.4`, `make release VERSION=v0.3.1 NEW="de25-nano-u-boot"` | The files of a release, with a card image or of some packages only, in `out/release-<version>/` ([packages/README.md](packages/README.md), "Releases"). Its packages reach boards when they are listed in the APT archive ([apt/README.md](apt/README.md)). |
 | `make NOFPGA=1` | Without Task F |
 

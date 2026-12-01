@@ -1,5 +1,7 @@
 # Instructions for agents
 
+If there is a `HANDOFF.md`, read it first: it says where unfinished work stands.
+
 This repository takes a Terasic DE25-Nano from source to a running Debian system. You may be
 here to build it for someone, or to change the repository. Read `README.md` first: it says
 what this is. `build.md` says what the two stages are and has what the build needs, the
