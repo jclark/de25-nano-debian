@@ -53,7 +53,7 @@ with these packages:
 
 ## Source
 
-`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4-rc4 plus a
+`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4-rc5 plus a
 short stack of patches.
 
 Kept on this branch, not for submission upstream:

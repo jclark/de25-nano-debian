@@ -33,7 +33,7 @@ supervision.
   options and some patches, the most significant of which allows it to write the board's
   flash.
 - **Secure firmware:** Altera's TF-A (v2.15) for Agilex 5.
-- **Kernel:** Linux 7.4-rc4 with Ethernet driver fixes.
+- **Kernel:** Linux 7.4-rc5 with Ethernet driver fixes.
 - **Device tree:** Altera's device tree for the board, ported to the mainline kernel, and an
   overlay for what the FPGA's core image adds.
 - **User space:** Debian 13 (trixie) from the Debian archive.
