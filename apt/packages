@@ -2,3 +2,10 @@
 # main): exactly the .deb files listed here. One line each: package, version, the repository
 # and release tag it is an asset of, the asset name, its SHA-256. Kept by apt/add and
 # apt/remove (apt/README.md); a push to main that changes it changes every board.
+de25-nano-archive-keyring            0.1                                jclark/de25-nano-debian    v0.3     de25-nano-archive-keyring_0.1_all.deb 55161db5c4c403c4732ed646dd19f255d5eaf4134953dcf69012d29d04d6b30d
+de25-nano-core-base                  0.4                                jclark/de25-nano-debian    v0.3     de25-nano-core-base_0.4_arm64.deb 59773ff41fc875e90ceb520ac4b5974d96374085fc3079c96b8ff327629505fa
+de25-nano-fpga-tools                 0.4                                jclark/de25-nano-debian    v0.3     de25-nano-fpga-tools_0.4_all.deb 5420ced8eeff9949bad114fb6a4030f7034d131aea56af30bac25f73c40e1c14
+de25-nano-hps-image-base             0.3                                jclark/de25-nano-debian    v0.3     de25-nano-hps-image-base_0.3_arm64.deb a56cbc21cf5e565df7e4da0dfbccce91e9e66d7054adbbbb1feca6716fe61b4d
+de25-nano-u-boot                     0.5                                jclark/de25-nano-debian    v0.3     de25-nano-u-boot_0.5_arm64.deb 570437d46a5ca99b884d8e7dd72d3b6743a1f756cb85d7f9453c80ab29047402
+linux-image-7.4.0-rc5-de25-nano-202612010653-ge46d8324ce79 7.4.0~rc5+202612010653-1           jclark/de25-nano-debian    v0.3     linux-image-7.4.0-rc5-de25-nano-202612010653-ge46d8324ce79_7.4.0.rc5.202612010653-1_arm64.deb 8f216124c2a6831ef0f2eeecd119c15c0f514df704f443dfcfb8b881fcfa086d
+linux-image-de25-nano                7.4.0~rc5+202612010653.1           jclark/de25-nano-debian    v0.3     linux-image-de25-nano_7.4.0.rc5.202612010653.1_arm64.deb f1b0e80fe00ae83553e8ada0ee2753c3db8f1a92a398768a4fca32e3e0c6b22f
