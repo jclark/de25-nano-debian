@@ -10,20 +10,13 @@ its own pulses. `testptp` is the kernel's own test program,
 board with `gcc` or with the cross-compiler, against the headers of this kernel
 (`make headers_install`).
 
-Pin 6 is output 0. From start-up, without any request, it gives one pulse a second, at each
-whole second of the clock: the Ethernet controller's fixed pulse-per-second mode.
-
 ```
+sudo ./testptp -d /dev/ptp0 -i 1 -p 1000000000     # a pulse every second on output 1
 sudo ./testptp -d /dev/ptp0 -i 1 -e 5              # five timestamps from input 1
 ```
 
 A good result is five events on index 1, one second apart, each a few nanoseconds after the
 second (`...000000015`).
-
-Requests for output 0 (`testptp -i 0 -p ...`) are not yet known to work with this kernel, and
-turning output 0 off leaves it at about 16 pulses a second until the next start-up: a fault in
-Linux's driver for this Ethernet controller (`dwxgmac2_flex_pps_config`). Output 1 reaches no
-pin.
 
 ## UART0
 

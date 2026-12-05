@@ -176,7 +176,7 @@ edge. The signals are 3.3 V logic.
 
 | Pin | JP1 | In Linux | JP2 | In Linux |
 |---|---|---|---|---|
-| 6 | PPS out (output) | The Ethernet PTP clock, periodic output channel 0 | | |
+| 6 | PPS out (output) | The Ethernet PTP clock, periodic output channel 1 | | |
 | 8 | UART0 TX (output) | `/dev/ttyS1` | | |
 | 10 | UART0 RX (input) | `/dev/ttyS1` | | |
 | 11 | 5 V (up to 1 A) | | 5 V | |
