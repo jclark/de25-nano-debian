@@ -41,7 +41,7 @@ What the base core gives Linux:
 | On the board | In Linux |
 |---|---|
 | JP1 pin 14, input | PTP clock external timestamp, channel 1 (`extts`): a GNSS receiver's pulse per second |
-| JP1 pin 6, output | PTP clock periodic output, channel 1 (`perout`) |
+| JP1 pin 6, output | PTP clock periodic output, channel 0 (`perout`): one pulse a second from start-up |
 | JP1 pin 8 TX, pin 10 RX | UART0, `/dev/ttyS1` |
 | JP1 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC0, `i2c@10c02a00`) |
 | JP1 pins 33 SCLK, 35 MOSI, 37 MISO, 39 SS0, 40 SS1 | SPI master 0 |

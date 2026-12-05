@@ -13,7 +13,7 @@
 +    //
 +    // GPIO 0 header (JP1): 5 V on pin 11, GND on 12 and 30, 3.3 V on 29
 +    input  wire         jp1_14_ptp_trig,   // EMAC0 aux snapshot trigger 1 (extts): PPS in
-+    output wire         jp1_6_ptp_pps,     // EMAC0 PPS output 1 (perout)
++    output wire         jp1_6_ptp_pps,     // EMAC0 PPS output 0 (perout)
 +    input  wire         jp1_10_uart0_rx,   // HPS UART0 RX (GNSS TX)
 +    output wire         jp1_8_uart0_tx,    // HPS UART0 TX (GNSS RX)
 +    inout  wire         jp1_36_i2c_scl,    // HPS I2C_EMAC0 (Linux i2c2)
