@@ -3,7 +3,7 @@
 ```mermaid
 flowchart LR
   a0(["Altera's reference design<br/>at ALTERA_TAG"]) --> ap["Apply the changes<br/>apply.sh"]
-  s1(["tcl/, top-level.patch, ext/,<br/>src/hdmi_scanout.sv"]) --> ap
+  s1(["tcl/, top-level.patch, ext/,<br/>src/, constraints/"]) --> ap
   d0(["a derived design's<br/>directory, if any"]) -.-> ap
   ap --> d[/"the applied design"/] --> q["Compile<br/>Quartus"] --> sof[/".sof"/] --> pfg["Split<br/>Quartus"]
   spl[/"u-boot-spl-dtb.hex<br/>from Task B"/] --> pfg
@@ -40,6 +40,7 @@ What the base core gives Linux:
 
 | On the board | In Linux |
 |---|---|
+| JP1 and JP2 pins 1 and 3, inputs; pins 2 and 4, driven low | eth0's PTP clock made from a 10 MHz reference on one of the inputs, when asked for (below, "eth0's PTP clock from a header pin"); otherwise eth0's own |
 | JP1 pin 14, input | PTP clock external timestamp, channel 1 (`extts`): a GNSS receiver's pulse per second |
 | JP1 pin 6, output | PTP clock periodic output, channel 1 (`perout`) |
 | JP1 pin 8 TX, pin 10 RX | UART0, `/dev/ttyS1` |
@@ -102,11 +103,15 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `tcl/sys_pll.tcl` | Sets the system PLL's reference to the 50 MHz the board gives it (Altera's port of the design left it at 100 MHz, so the "100 MHz" system clock ran at 50 MHz) |
 | `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and a port on system RAM (the SoC's FPGA-to-SDRAM bridge) for the video block |
 | `tcl/hdmi_f2s.tcl` | Puts Altera's adapter in front of that memory port; without its marker the SoC refuses the reads |
+| `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The registers of eth0's PTP clock controller (behind the lightweight bridge at 0x20010100), and its PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
 | `top-level.patch` | The changes to the three files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints |
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
 | `src/hdmi_scanout.sv` | The video block: generates the 1080p60 video timing and reads the frame buffer from system RAM. Its header comment describes it. |
+| `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it, and gives eth0 its output. Its header comment describes it and its registers. |
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
-| `sim/` | A test bench for the video block and its runner |
+| `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | The PLL's 10 MHz reference clock, read before the PLL's own constraints so that they make its 400 MHz clock from it; the controller's synchronisers |
+| `sim/` | Test benches for the video block and for eth0's PTP clock controller, and their runners |
+| `formal/` | Formal checks of eth0's PTP clock controller (not copied into the design) |
 | `reports/` | Timing analyser scripts: the HDMI pin timing at every corner (`io.tcl`), a datasheet report, and the paths that a false-path exception hides |
 | `overlay/` | The overlay template and its build script |
 | `example/` | A small design built on the base |
@@ -168,31 +173,75 @@ places, and a derived design's files take the place of the base's.
   them ends with a comma. The base's are empty.
 - `logic.svh` is included just before the SoC system is instantiated, so that
   `connections.svh` can use what it declares. Implicit wires are switched off: declare
-  everything. It must drive four signals, which the base's file ties off:
+  everything. It must drive three signals, which the base's file ties off:
   `fpga2hps_interrupts[31:0]`, the FPGA-to-SoC interrupt lines (GIC SPI 49 + bit, level);
-  `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input; and
-  `emac_ptp_ref_clk`, the PTP reference clock input from the FPGA (the base gives it the
-  system clock).
-- **Clocking the Ethernet PHC from the FPGA.** The SoC settings offer the MACs a PTP
-  reference clock from the FPGA (`FPGA_EMAC_PTP_clk_en`, since HPS image 0.3). One bit
-  chooses between it and the clock manager's for all three MACs: `ptp_clk_sel` in the system
-  manager's TSN_GLOBAL register, clear after a cold reset. Linux's `dwmac-socfpga` sets it
-  when a MAC's device tree node has `altr,f2h_ptp_ref_clk`, and nothing clears it until the
-  next cold reset. That needs the kernel's fix (`de25-nano-mainline/v7.4` since
-  `b29f229c8b04`) and `de25-nano-u-boot` 0.6 or later, whose TF-A lets Linux write the
-  register. So a derived design that wants ptp0 on its own clock drives `emac_ptp_ref_clk`
-  with it and adds the property to `&gmac0` in its overlay; the base core does neither. The
-  clock's rate: the SoC settings record ptp0's internal clock as 400 MHz
-  (`Periph_emac_ptp_freq_override`), and the kernel takes the rate of `ptp_ref` from the
-  clock manager, so a 400 MHz clock from the FPGA needs no rate change: with the system clock
-  on the input instead, ptp0 counted at the ratio of the two rates. If the clock stops while
-  Linux runs, ptp0 stops with it.
-  Header pins 1 and 3 of each header are the only ones that can feed a fabric PLL
-  (`PLLREFCLK1` of their banks).
+  and `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input. Before
+  `de25-nano-core-base` 0.6 there was a fourth, `emac_ptp_ref_clk`, eth0's PTP reference
+  clock from the FPGA; the base drives it now (below), and a derived design that still
+  drives it fails to build, with two drivers on one net.
 - It may use the top level's ports, and `sys_clk_100` and `sys_clk_100_reset_n`, the
-  100 MHz system clock and its reset. Up to release 0.3 of the base this clock ran at 50 MHz
+  100 MHz system clock and its reset. Among the ports are the four 10 MHz inputs,
+  `jp1_1_10m`, `jp1_3_10m`, `jp2_1_10m` and `jp2_3_10m`, which a derived design may read
+  (to timestamp them, or to feed a PLL of its own through a clock mux in the fabric) but
+  never drive; the returns beside them, pins 2 and 4 (`jp1_2_gnd` and so on), are the
+  base's too. Up to release 0.3 of the base this clock ran at 50 MHz
   (`tcl/sys_pll.tcl` says why), so a derived design built on such a base and timed by this
   clock, a soft UART's clock frequency in its overlay say, is off by a factor of two there.
+
+### eth0's PTP clock from a header pin
+
+The SoC settings offer the MACs a PTP reference clock from the FPGA (`FPGA_EMAC_PTP_clk_en`,
+since HPS image 0.3). One bit chooses between it and the clock manager's for all three MACs:
+`ptp_clk_sel` in the system manager's TSN_GLOBAL register, clear after a cold reset. Linux's
+`dwmac-socfpga` sets it when a MAC's device tree node has `altr,f2h_ptp_ref_clk`, and nothing
+clears it until the next cold reset. That needs the kernel's fix (`de25-nano-mainline/v7.4`
+since `b29f229c8b04`) and `de25-nano-u-boot` 0.6 or later, whose TF-A lets Linux write the
+register. The rate: the SoC settings record the MACs' internal PTP clock as 400 MHz
+(`Periph_emac_ptp_freq_override`) and the kernel takes the rate of `ptp_ref` from the clock
+manager, so the clock from the FPGA must be 400 MHz too.
+
+The base core drives that input itself (`emac_ptp_ref_clk` in the top level) from
+`src/ptp_refclk.sv`, on the system clock:
+
+- Out of reset it gives the input the system clock, as the base always has, and holds its
+  PLL in reset; no MAC counts it unless `ptp_clk_sel` is set.
+- U-Boot's boot script, when `/boot/firmware/eth0-clock.txt` names a pin, writes it to SEL
+  once after loading the core. The controller counts the pin's edges over two 10 ms gates
+  (each must be within 0.25% of 10 MHz), then, with the PLL held in reset, sets the PLL's
+  reference mux to the pin, releases the reset and waits for a lock that holds for 1.3 ms,
+  within 21 ms of the release. If all of that passes, the input changes over to the PLL's
+  400 MHz and stays on it until the FPGA is reset or loaded again; if not, the PLL goes back
+  into reset and the input keeps the system clock. A later write to SEL is ignored.
+- The script waits for the outcome (about 21 ms; at most 200 ms) and, only if the clock is
+  in use, has U-Boot add `altr,f2h_ptp_ref_clk` to `ethernet0` in Linux's device tree
+  (`u-boot/eth0-clock.patch`, in `ft_board_setup()`; the boot menu loads the device tree after
+  the script, so the script cannot do it). The outcome goes to the console and to `/chosen`,
+  where `de25-fpga status` reads it ([how-it-works.md](../how-it-works.md)).
+
+Pin 3 of each header has no route to any PLL, and JP1 pin 1's only one is the system PLL's,
+so the reference reaches the PLL through a mux in the fabric. The mux may glitch when it
+changes, so it changes only while the PLL has been held in reset; the change of
+`emac_ptp_ref_clk` from the system clock to the PLL's output happens once, in U-Boot, before
+Linux starts the MAC.
+
+The registers, at 0x20010100 from the SoC (offset 0x10100 behind the lightweight bridge,
+beside Altera's own peripherals); 32 bits, reads only, except SEL:
+
+| Offset | Name | |
+|---|---|---|
+| 0x00 | ID | `0x30434b31` |
+| 0x04 | SEL | Write 1 to 4 (JP1 pin 1, JP1 pin 3, JP2 pin 1, JP2 pin 3) to use that input: taken only while STATE is OFF, once after each reset. Reads the input taken, 0 for none. |
+| 0x08 | STATUS | Bits 2:0 STATE: 0 OFF (nothing asked), 1 CHECKING, 2 IN_USE, 3 NO_SIGNAL (a count outside the window), 4 NO_LOCK. Bit 8: the PLL is locked now. Bit 9 LOST: the lock has dropped since IN_USE (kept until reset; the input stays on the PLL). Bit 10: the input is the PLL's output. |
+| 0x0C | COUNT | The input's edges in the last 10 ms gate counted (100,000 at 10 MHz) |
+| 0x10 | EXPECT | 100,000 |
+
+The bridges between the SoC and these registers carry no error responses, so reading
+0x20010100 with a core that does not have them (one built on an earlier base) does no harm:
+the ID is then not `0x30434b31`, and the boot script leaves the core alone.
+
+A derived design reads the four inputs if it wants them, and does not drive
+`emac_ptp_ref_clk` or set `altr,f2h_ptp_ref_clk` in its overlay: the base does both, or
+neither.
 
 What a derived design must not do: change the SoC settings (`apply.sh` fails if it does),
 use a pin the base uses, or edit a file of the base's. If it needs something the hooks do
@@ -271,6 +320,25 @@ Check the result:
 - On the board (stage 2, with the base core selected): U-Boot prints
   `FPGA reconfiguration OK!`; Linux has `/dev/ttyS1`, a `simple-framebuffer` line in `dmesg`,
   and the fan slows from its loud power-on speed.
+
+### eth0's PTP clock controller: simulation and formal checks
+
+```
+fpga/sim/run-ptp-refclk.sh
+fpga/formal/run.sh
+```
+
+The simulation (Verilator 5, about three minutes, no Quartus and no board) runs nine cases at
+the parameters the design is built with: nothing asked; a good 10 MHz, then lost; no signal; 1%
+low; a PLL that never locks; one that chatters; writes to SEL that must be ignored; a reset
+while locking; a lock that drops once while settling. A good run ends with
+`RESULT: 0 errors`. The formal checks (OSS CAD Suite: `sby`, `yosys` with the slang plugin,
+`bitwuzla`; a few seconds) prove with small parameters, for every input sequence, that the
+mux changes only while the PLL has been held in reset, that the input changes to the PLL only
+after two good counts and a lasting lock, that the choice is taken once, that a lost lock
+stays reported, and, by bounded checks, that a selection always ends; they end with
+`formal: all passed` and every cover statement reached. Change the controller only with both
+passing.
 
 ### The video block's simulation
 

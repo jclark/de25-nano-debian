@@ -17,9 +17,10 @@
 # What it does, in order:
 #   1. Platform Designer, by script (tcl/): the SoC-to-FPGA connections, passed up the
 #      three levels of the design; the system PLL's reference clock; then the pixel clock and
-#      the memory port for HDMI.
-#   2. Copies the added files in: the video block, its constraints, its test bench, the timing
-#      report scripts, and the base's files for the three hooks (ext/).
+#      the memory port for HDMI; then the registers and the PLL of eth0's PTP clock.
+#   2. Copies the added files in: the video block, its constraints, its test bench, eth0's
+#      PTP clock controller and its constraints, the timing report scripts, and the base's
+#      files for the three hooks (ext/).
 #   3. Patches the three files of Altera's that are edited by hand: the top level, the pin and
 #      project settings, the timing constraints (top-level.patch).
 #   4. The derived design, if any: its Platform Designer scripts, its files for the hooks, its
@@ -77,11 +78,14 @@ qs ip/shell_subsys/sys_pll.ip "$here/tcl/sys_pll.tcl"
 # HDMI: a 148.5 MHz pixel clock, and a port on system RAM for the video block.
 qs baseline_top.qsys "$here/tcl/hdmi_base.tcl"
 qs baseline_top.qsys "$here/tcl/hdmi_f2s.tcl"
+# eth0's PTP reference clock from a header pin: the controller's registers, and its PLL.
+qs fabric_subsys.qsys "$here/tcl/ptp_refclk_fabric.tcl"
+qs baseline_top.qsys  "$here/tcl/ptp_refclk_base.tcl"
 
 # 2. The added files.
 mkdir -p src sim ext
-cp "$here/src/hdmi_scanout.sv" src/
-cp "$here/constraints/hdmi_io.sdc" .
+cp "$here/src/hdmi_scanout.sv" "$here/src/ptp_refclk.sv" src/
+cp "$here/constraints/hdmi_io.sdc" "$here/constraints/ptp_refclk_in.sdc" "$here/constraints/ptp_refclk.sdc" .
 cp "$here/sim/tb_hdmi_scanout.sv" "$here/sim/run.sh" "$here/sim/Dockerfile" sim/
 cp "$here/reports/io.tcl" "$here/reports/fp.tcl" "$here/reports/ds.tcl" .
 cp "$here/ext/ports.svh" "$here/ext/connections.svh" "$here/ext/logic.svh" ext/
@@ -90,6 +94,7 @@ cp "$here/ext/ports.svh" "$here/ext/connections.svh" "$here/ext/logic.svh" ext/
 # The patch is against the files as the scripts above leave them (they add lines to the .qsf).
 patch -p1 --no-backup-if-mismatch < "$here/top-level.patch"
 grep -q 'hdmi_scanout u_hdmi_scanout' baseline_a55.sv || fail "top-level.patch did not apply"
+grep -q 'ptp_refclk u_ptp_refclk' baseline_a55.sv || fail "top-level.patch did not apply"
 
 # Build outputs written to out/ stay out of git.
 grep -qx 'out/' .gitignore 2>/dev/null || printf '\n# Build outputs\nout/\n' >> .gitignore

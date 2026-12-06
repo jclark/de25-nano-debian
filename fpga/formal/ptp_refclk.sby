@@ -1,0 +1,31 @@
+# Formal checks of src/ptp_refclk.sv (harness ptp_refclk_fv.sv), small parameters.
+# Run: fpga/formal/run.sh (OSS CAD Suite: sby, yosys with the slang plugin, bitwuzla)
+#   prove: the safety properties, unbounded (k-induction)
+#   bmc:   a selection ends within a bound (P8)
+#   cover: every outcome can happen
+[tasks]
+prove
+bmc
+cover
+
+[options]
+prove: mode prove
+prove: depth 8
+bmc: mode bmc
+bmc: depth 70
+cover: mode cover
+cover: depth 70
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+prove: read_slang --top ptp_refclk_fv ptp_refclk_fv.sv ptp_refclk.sv
+bmc:   read_slang -D BMC --top ptp_refclk_fv ptp_refclk_fv.sv ptp_refclk.sv
+cover: read_slang --top ptp_refclk_fv ptp_refclk_fv.sv ptp_refclk.sv
+prep -top ptp_refclk_fv
+
+[files]
+ptp_refclk_fv.sv
+../src/ptp_refclk.sv

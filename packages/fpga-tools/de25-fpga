@@ -9,6 +9,9 @@
 #   de25-fpga disable                     load no core from the next boot on
 #   de25-fpga flash-write [--yes] [NAME]  write the HPS image NAME to the flash
 #   de25-fpga flash-restore [--yes] [FILE]  write saved flash contents back
+#   de25-fpga set eth0-clock PIN|internal  from the next boot on, make eth0's PTP clock from a
+#                                         10 MHz input on PIN (jp1-1, jp1-3, jp2-1, jp2-3),
+#                                         or leave it its own (internal)
 #
 # The commands that would write the flash say so and ask first; --yes answers for you.
 # Nothing else writes the flash. See de25-fpga(8).
@@ -26,6 +29,10 @@
 #   /boot/firmware                    the FAT partition: what U-Boot uses (u-boot.itb, boot.scr,
 #                                     the selected core as fpga.rbf, its name in fpga-core.txt),
 #                                     and the files of a flash write
+#   /boot/firmware/eth0-clock.txt     the pin eth0's PTP clock is to be made from (eth0_clock=jp1-3);
+#                                     without it, eth0 keeps its own clock. Read by U-Boot's
+#                                     script, which reports what came of it in Linux's device
+#                                     tree (/chosen, de25-nano,eth0-clock)
 #   /boot/dtbo/fpga.dtbo              the selected core's overlay, where the boot menu finds it
 #   /dev/mtd0                         the flash, when the chip has handed it to the SoC
 #
@@ -56,11 +63,12 @@ request=$fat/write-on-boot.rpd
 request_txt=$fat/write-on-boot.txt
 failed=$fat/write-on-boot-failed.txt
 selected_txt=$fat/fpga-core.txt
+eth0_txt=$fat/eth0-clock.txt
 flash_bytes=16777216
 yes=no
 
 fail() { echo "de25-fpga: $*" >&2; exit 1; }
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 need_root() { [ -n "$root" ] || [ "$(id -u)" = 0 ] || fail "this needs root: sudo de25-fpga $*"; }
 fat_mounted() { [ -n "$root" ] || mountpoint -q "$fat"; }
 need_fat() { fat_mounted || fail "$fat is not mounted"; }
@@ -318,10 +326,98 @@ then unplug the power and plug it in again. Do not just reboot."
     fi
 }
 
+# ---- eth0's PTP clock (how-it-works.md, "eth0's PTP clock from a header pin")
+
+pin_words() {   # pin_words jp1-3: JP1 pin 3
+    case $1 in jp[12]-[13]) echo "JP${1#jp}" | sed 's/-/ pin /' ;; *) echo "$1" ;; esac
+}
+eth0_setting() {    # the pin in eth0-clock.txt, or internal
+    if [ -f "$eth0_txt" ]; then
+        v=$(sed -n 's/^eth0_clock=//p' "$eth0_txt" | head -n 1)
+        echo "${v:-unreadable}"
+    else
+        echo internal
+    fi
+}
+# What U-Boot found at this boot: "<pin> <result> [<count in hex>]", or nothing.
+eth0_boot() { [ ! -r "$chosen/de25-nano,eth0-clock" ] || tr -d '\000' < "$chosen/de25-nano,eth0-clock"; }
+eth0_on_fpga() {    # Linux was told to take eth0's PTP clock from the FPGA
+    a=$(tr -d '\000' < "$root/proc/device-tree/aliases/ethernet0" 2>/dev/null) || return 1
+    [ -n "$a" ] && [ -e "$root/proc/device-tree$a/altr,f2h_ptp_ref_clk" ]
+}
+kernel_log() {      # this boot's kernel messages, if they can be read
+    if [ -n "$root" ]; then cat "$root/kernel.log" 2>/dev/null || :
+    else journalctl -k -b -q --no-pager 2>/dev/null || dmesg 2>/dev/null || :
+    fi
+}
+eth0_status() {
+    set_to=$(eth0_setting)
+    b=$(eth0_boot)
+    bpin=; res=; cnt=
+    if [ -n "$b" ]; then
+        set -- $b
+        bpin=${1:-}; res=${2:-}
+        [ -z "${3:-}" ] || cnt=$(printf '%d' "$3" 2>/dev/null) || cnt=
+        set --
+    fi
+    case $set_to in
+    internal)    echo "eth0 clock setting: internal (eth0's own clock)" ;;
+    jp[12]-[13]) echo "eth0 clock setting: $set_to (a 10 MHz input on $(pin_words "$set_to"))" ;;
+    *)           echo "eth0 clock setting: $set_to, not a pin: U-Boot ignores it (de25-fpga set eth0-clock PIN|internal)" ;;
+    esac
+    if [ -z "$b" ]; then
+        if eth0_on_fpga; then why="the FPGA's clock input, as the running core's overlay asks"
+        else why="its own"
+        fi
+    else
+        p=$(pin_words "$bpin")
+        case $res in
+        in-use)      why="400 MHz made from the 10 MHz on $p${cnt:+ ($cnt edges in 10 ms)}" ;;
+        no-signal)   why="its own: no 10 MHz on $p (${cnt:-?} edges in 10 ms; 10 MHz gives 100000)" ;;
+        no-lock)     why="its own: the PLL did not lock on $p" ;;
+        no-answer)   why="its own: the core did not finish checking $p" ;;
+        no-core)     why="its own: $p was asked for, but no core was loaded" ;;
+        no-block)    why="its own: $p was asked for, but the running core cannot clock eth0" ;;
+        bad-setting) why="its own: eth0-clock.txt named no pin" ;;
+        *)           why="unknown ($b)" ;;
+        esac
+        if [ "$res" = in-use ] && ! eth0_on_fpga; then
+            why="$why, but Linux was not told so: eth0 counts its own clock"
+        fi
+    fi
+    echo "eth0 clock at this boot: $why"
+    if [ "$set_to" != "${bpin:-internal}" ]; then
+        echo "  (the setting differs from this boot's: it takes effect at the next boot)"
+    fi
+    # The System Manager's ptp_clk_sel, one bit for all the MACs, is cleared only by a cold
+    # reset: after a warm reboot from a boot that used the FPGA's clock, eth0 counts the
+    # FPGA's clock input although nothing asked for it, at the wrong rate. dwmac-socfpga says
+    # so when it starts.
+    log=$(kernel_log)
+    if [ -z "$log" ]; then
+        echo "  (run status with sudo to see whether eth0's clock select is left from an earlier boot)"
+    elif ! eth0_on_fpga && echo "$log" | grep -q 'PTP reference clock is from the FPGA, but altr,f2h_ptp_ref_clk is not set'; then
+        cat <<EOF
+
+eth0's PTP clock is on the FPGA's clock input, left selected by an earlier
+boot, but nothing asked for it at this boot: eth0's PTP clock (its PHC) runs
+at the wrong rate. Only a power cycle clears the select: shut the board down
+    sudo systemctl halt
+then unplug the power and plug it in again. Do not just reboot.
+EOF
+    fi
+}
+
 cmd=${1:-}
 [ $# -gt 0 ] && shift
 arg=
 hook=
+setting=
+if [ "$cmd" = set ]; then
+    [ $# -eq 2 ] || usage
+    setting=$1; arg=$2
+    set --
+fi
 if [ "$cmd" = hook ]; then
     [ $# -ge 1 ] || usage
     hook=$1; arg=${2:-}
@@ -580,6 +676,43 @@ The board may not restart until it is power cycled: unplug the power
 and plug it in again. Do not just reboot.
 EOF
         fi
+    fi
+    eth0_status
+    ;;
+set)
+    case $setting in
+    eth0-clock) ;;
+    *) fail "no setting $setting: the only one is eth0-clock" ;;
+    esac
+    case $arg in
+    jp1-1|jp1-3|jp2-1|jp2-3|internal) ;;
+    *) fail "eth0-clock is jp1-1, jp1-3, jp2-1, jp2-3 or internal, not $arg" ;;
+    esac
+    need_root set eth0-clock "$arg"
+    need_fat
+    if [ "$arg" = internal ]; then
+        rm -f "$eth0_txt" "$eth0_txt.new"
+        sync
+        echo "From the next boot on, eth0 keeps its own PTP clock."
+        if eth0_on_fpga; then
+            cat <<EOF
+It is on the FPGA's clock now, and a reboot does not change that: the
+clock select is cleared only when the power is cycled. Shut the board down
+    sudo systemctl halt
+then unplug the power and plug it in again.
+EOF
+        fi
+    else
+        printf 'eth0_clock=%s\n' "$arg" > "$eth0_txt.new"
+        sync
+        mv "$eth0_txt.new" "$eth0_txt"
+        sync
+        cat <<EOF
+From the next boot on, eth0's PTP clock is made from a 10 MHz input on
+$(pin_words "$arg"), if U-Boot finds one there and the PLL locks on it; if not,
+eth0 keeps its own clock and U-Boot says why. After the reboot:
+    de25-fpga status
+EOF
     fi
     ;;
 hook)

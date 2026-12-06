@@ -159,6 +159,8 @@ if test "${flash_sdm}" = yes && test -e mmc 0:1 write-on-boot.rpd; then
     done
 fi
 
+setenv core_loaded no
+
 # The core image, fpga.rbf, beside this script. "de25-fpga select" puts it there. The chip
 # loads a core image only on an HPS image with the same HPS IO hash, and after refusing one
 # the board hangs at its next restart until it is power cycled. So the core is loaded only
@@ -208,6 +210,7 @@ if test -e mmc 0:1 fpga.rbf; then
             if fpga load 0 ${kernel_addr_r} ${core_size}; then
                 bridge enable
                 setenv fdtoverlay_addr_r 0x87000000
+                setenv core_loaded yes
             else
                 echo "*** fpga.rbf was not accepted: booting without a core image ***"
                 echo "*** The next restart will hang. Run: sudo de25-fpga disable, then power cycle the board ***"
@@ -218,4 +221,90 @@ if test -e mmc 0:1 fpga.rbf; then
     fi
 else
     echo "No fpga.rbf on the card: booting without a core image"
+fi
+
+# eth0's PTP clock from a 10 MHz input on a header pin (how-it-works.md, "eth0's PTP clock from
+# a header pin"). eth0-clock.txt beside this script, written by "de25-fpga set eth0-clock",
+# names the pin: eth0_clock=jp1-1, jp1-3, jp2-1 or jp2-3. Without the file eth0 keeps its own
+# clock and nothing here touches the core. With it, the core is asked, once, to check the pin
+# and give the MACs 400 MHz made from it. Only if it answers that the clock is in use does
+# U-Boot tell Linux (eth0_ptp_ref_clk, which makes ft_board_setup add altr,f2h_ptp_ref_clk to
+# ethernet0). The outcome goes to the console, and through eth0_clock_status to /chosen in
+# Linux, where "de25-fpga status" reads it: "<pin> <result> [<count>]", the result one of
+# in-use, no-signal, no-lock, no-answer, no-core, no-block, bad-setting.
+# The core registers, at 0x20010100: +0 ID (30434b31), +4 SEL (1 to 4: jp1-1, jp1-3, jp2-1,
+# jp2-3), +8 STATUS (bits 2:0: 1 checking, 2 in use, 3 no signal, 4 no lock), +c COUNT (edges
+# in 10 ms; a 10 MHz input gives 0x186a0). Reading them is safe also with a core that has
+# none: the bridges to them carry no error responses.
+# Memory used: 0x98000000 the text file.
+setenv eth0_ptp_ref_clk
+setenv eth0_clock_status
+setenv eth0_clock
+if test -e mmc 0:1 eth0-clock.txt; then
+    if load mmc 0:1 0x98000000 eth0-clock.txt; then
+        env import -t 0x98000000 ${filesize} eth0_clock
+    fi
+    setenv eth0_clock_sel
+    if test "${eth0_clock}" = jp1-1; then
+        setenv eth0_clock_sel 1
+    fi
+    if test "${eth0_clock}" = jp1-3; then
+        setenv eth0_clock_sel 2
+    fi
+    if test "${eth0_clock}" = jp2-1; then
+        setenv eth0_clock_sel 3
+    fi
+    if test "${eth0_clock}" = jp2-3; then
+        setenv eth0_clock_sel 4
+    fi
+    if test -z "${eth0_clock_sel}"; then
+        if test -z "${eth0_clock}"; then
+            setenv eth0_clock none
+        fi
+        setenv eth0_clock_status "${eth0_clock} bad-setting"
+        echo "*** eth0 clock: eth0-clock.txt names no pin (jp1-1, jp1-3, jp2-1, jp2-3): eth0 keeps its own clock ***"
+    else
+        if test "${core_loaded}" != yes; then
+            setenv eth0_clock_status "${eth0_clock} no-core"
+            echo "*** eth0 clock: ${eth0_clock} asked for, but no core image is loaded: eth0 keeps its own clock ***"
+        else
+            setexpr.l eth0_clock_id *0x20010100
+            if test "${eth0_clock_id}" != 30434b31; then
+                setenv eth0_clock_status "${eth0_clock} no-block"
+                echo "*** eth0 clock: ${eth0_clock} asked for, but this core cannot clock eth0: eth0 keeps its own clock ***"
+            else
+                echo "eth0 clock: checking ${eth0_clock}"
+                mw.l 0x20010104 ${eth0_clock_sel}
+                # At most 20 waits of 10 ms: the core takes about 21 ms for a good input, 10
+                # for no signal, 41 for a PLL that does not lock.
+                setenv eth0_clock_n 0
+                setenv eth0_clock_state 1
+                while test "${eth0_clock_state}" = 1 && test "${eth0_clock_n}" != 14; do
+                    sleep 0.01
+                    setexpr eth0_clock_n ${eth0_clock_n} + 1
+                    setexpr.l eth0_clock_st *0x20010108
+                    setexpr eth0_clock_state ${eth0_clock_st} % 8
+                done
+                setexpr.l eth0_clock_count *0x2001010c
+                if test "${eth0_clock_state}" = 2; then
+                    setenv eth0_ptp_ref_clk fpga
+                    setenv eth0_clock_status "${eth0_clock} in-use 0x${eth0_clock_count}"
+                    echo "eth0 clock: ${eth0_clock} in use: eth0 PTP clock is 400 MHz made from its 10 MHz"
+                else
+                    if test "${eth0_clock_state}" = 3; then
+                        setenv eth0_clock_status "${eth0_clock} no-signal 0x${eth0_clock_count}"
+                        echo "*** eth0 clock: no 10 MHz on ${eth0_clock} (0x${eth0_clock_count} edges in 10 ms, 10 MHz gives 0x186a0): eth0 keeps its own clock ***"
+                    else
+                        if test "${eth0_clock_state}" = 4; then
+                            setenv eth0_clock_status "${eth0_clock} no-lock 0x${eth0_clock_count}"
+                            echo "*** eth0 clock: the PLL did not lock on ${eth0_clock}: eth0 keeps its own clock ***"
+                        else
+                            setenv eth0_clock_status "${eth0_clock} no-answer"
+                            echo "*** eth0 clock: the core did not finish checking ${eth0_clock} (state ${eth0_clock_state}): eth0 keeps its own clock ***"
+                        fi
+                    fi
+                fi
+            fi
+        fi
+    fi
 fi

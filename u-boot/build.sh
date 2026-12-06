@@ -39,6 +39,7 @@ git -C "$work/tf-a" apply "$top/u-boot/tf-a-cmd-desc-wrap.patch"
 git -C "$work/tf-a" apply "$top/u-boot/tf-a-tsn-global.patch"
 git -C "$work/u-boot-socfpga" checkout -q -- .
 git -C "$work/u-boot-socfpga" apply "$top/u-boot/qspi-flash.patch"
+git -C "$work/u-boot-socfpga" apply "$top/u-boot/eth0-clock.patch"
 
 docker build -q -t de25-nano-uboot "$top/u-boot" >/dev/null
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \

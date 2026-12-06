@@ -1,0 +1,36 @@
+# eth0's PTP reference clock from a header pin (src/ptp_refclk.sv), Platform Designer part in
+# fabric_subsys.qsys: an Avalon-MM bridge for the controller's registers behind the peripheral
+# bridge on the SoC's lightweight HPS-to-FPGA bridge, at offset 0x10100 (32 bytes; 0x20010100
+# from the SoC), beside Altera's own peripherals at 0x10000 to 0x1008f. Exported as ptp_ref_csr.
+# Run: qsys-script --quartus-project=top.qpf --system-file=fabric_subsys.qsys --script=ptp_refclk_fabric.tcl
+package require qsys
+proc setp {k v} { set_component_parameter_value $k $v }
+
+add_component u_ptp_ref_bridge ip/fabric_subsys/ptp_ref_bridge.ip altera_avalon_mm_bridge
+load_component u_ptp_ref_bridge
+# As u_peripherals_mm_bridge, with 5 address bits.
+setp DATA_WIDTH 32
+setp SYMBOL_WIDTH 8
+setp ADDRESS_UNITS SYMBOLS
+setp USE_AUTO_ADDRESS_WIDTH 0
+setp ADDRESS_WIDTH 5
+setp BURSTCOUNT_WIDTH 1
+setp MAX_BURST_SIZE 1
+setp MAX_PENDING_RESPONSES 1
+setp PIPELINE_COMMAND 1
+setp PIPELINE_RESPONSE 1
+setp USE_RESPONSE 0
+setp USE_WRITERESPONSE 0
+setp LINEWRAPBURSTS 0
+save_component
+reload_component_footprint u_ptp_ref_bridge
+
+add_connection u_system_clock.out_clk u_ptp_ref_bridge.clk
+add_connection u_system_reset.out_reset u_ptp_ref_bridge.reset
+add_connection u_peripherals_mm_bridge.m0 u_ptp_ref_bridge.s0
+set_connection_parameter_value u_peripherals_mm_bridge.m0/u_ptp_ref_bridge.s0 baseAddress 0x00010100
+
+add_interface ptp_ref_csr avalon master
+set_interface_property ptp_ref_csr EXPORT_OF u_ptp_ref_bridge.m0
+save_system
+puts SAVED

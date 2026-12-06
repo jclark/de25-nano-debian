@@ -64,11 +64,14 @@ Altera configures this chip in two phases, in what it calls HPS boot first mode:
    the board unable to restart until it is power cycled). If the flash cannot be read, it
    loads the file unchecked. `de25-fpga select` puts the file there; a board with the
    factory flash contents does not accept a core image, and the script does not offer it
-   one.
+   one. Then, if `eth0-clock.txt` on partition 1 names a pin, it has the core check the
+   10 MHz input there ([eth0's PTP clock from a header pin](#eth0s-ptp-clock-from-a-header-pin)).
 4. On partition 2 it reads the boot menu. The menu has an entry for each installed kernel; the
    first, the newest, is the default. From the entry U-Boot loads the kernel, the device tree
    from that kernel's own directory and, if the core image loaded, the overlay, which it
-   applies to the device tree.
+   applies to the device tree. Just before starting the kernel, U-Boot adds to the device
+   tree what it learnt itself: the flash's clock rate when the chip has handed it the flash,
+   and the outcome of the eth0 clock check.
 5. The kernel file is gzip-compressed. U-Boot recognises that, unpacks it to the address
    `boot.scr` gave, moves the result back to the address it loads kernels at, and starts it
    with the device tree.
@@ -176,6 +179,10 @@ edge. The signals are 3.3 V logic.
 
 | Pin | JP1 | In Linux | JP2 | In Linux |
 |---|---|---|---|---|
+| 1 | 10 MHz in (input) | eth0's PTP clock, if set to `jp1-1` | 10 MHz in (input) | eth0's PTP clock, if set to `jp2-1` |
+| 2 | 0 V (a return for pin 1) | | 0 V (a return for pin 1) | |
+| 3 | 10 MHz in (input) | eth0's PTP clock, if set to `jp1-3` | 10 MHz in (input) | eth0's PTP clock, if set to `jp2-3` |
+| 4 | 0 V (a return for pin 3) | | 0 V (a return for pin 3) | |
 | 6 | PPS out (output) | The Ethernet PTP clock, periodic output channel 1 | | |
 | 8 | UART0 TX (output) | `/dev/ttyS1` | | |
 | 10 | UART0 RX (input) | `/dev/ttyS1` | | |
@@ -207,6 +214,59 @@ used as it is.
 
 The I2C pins have only the FPGA's weak internal pull-ups; a device on those buses may need
 its own pull-up resistors.
+
+### eth0's PTP clock from a header pin
+
+eth0's PTP hardware clock (the PHC, `/dev/ptp0` with the base core: the clock `ptp4l` and
+`phc2sys` steer, which timestamps eth0's packets) counts a 400 MHz clock. By default that is
+the SoC's own, made from the board's 25 MHz crystal, and nothing below changes that. With the
+base core, or a core built on it, it can be made instead from a 10 MHz reference, a
+GNSS-disciplined oscillator say, on pin 1 or 3 of either header: 3.3 V logic, a square
+wave. Pins 2 and 4 are driven low as returns beside the inputs, for a twisted pair or a
+small board's ground. The inputs have weak pull-ups and are never driven.
+
+The setting names the pin, and takes effect at the next boot:
+
+```
+sudo de25-fpga set eth0-clock jp1-3      # or jp1-1, jp2-1, jp2-3
+sudo reboot
+de25-fpga status
+```
+
+`sudo de25-fpga set eth0-clock internal` goes back to eth0's own clock: see below for what
+that needs. The setting is the file `eth0-clock.txt` on the FAT partition, a line
+`eth0_clock=jp1-3`; without the file eth0 keeps its own clock.
+
+At each boot with the setting, U-Boot's script asks the core, once, to check the pin: its
+rate, counted over two 10 ms gates, must be within 0.25% of 10 MHz, and then the core's PLL
+must lock on it and stay locked for 1.3 ms. That takes about 20 ms. If it passes, the core
+gives eth0 400 MHz made from the 10 MHz, and U-Boot tells Linux to use it
+(`altr,f2h_ptp_ref_clk` on eth0's device tree node; Linux then says `PTP reference clock of
+all EMACs now from the FPGA`). If not, eth0 keeps its own clock: no other pin is tried, and
+the check is not repeated until the next boot. Either way the serial console has a line
+beginning `eth0 clock:`, and `de25-fpga status` says what happened:
+
+```
+eth0 clock setting: jp1-3 (a 10 MHz input on JP1 pin 3)
+eth0 clock at this boot: 400 MHz made from the 10 MHz on JP1 pin 3 (100000 edges in 10 ms)
+```
+
+or, for instance, `its own: no 10 MHz on JP1 pin 3 (0 edges in 10 ms; 10 MHz gives 100000)`,
+`its own: the PLL did not lock on JP1 pin 3`, or `its own: ... the running core cannot clock
+eth0` (a core built on a base older than `de25-nano-core-base` 0.6).
+
+Once in use the clock is not checked again. If the reference stops while Linux runs, eth0's
+PTP clock stops with it; the core records that the PLL lost its lock (bit 9 of its STATUS
+register, [fpga/README.md](fpga/README.md)), and nothing changes back until the next boot.
+
+Going back needs a power cycle. One bit in the SoC, `ptp_clk_sel`, chooses the FPGA's clock
+for all its Ethernet MACs at once; Linux sets it, and only a cold reset clears it. After a
+reboot without the setting, or into a core that does not give eth0 the clock, the bit still
+chooses the FPGA's clock while Linux takes eth0's own clock rate for granted, and the PHC
+runs at the wrong rate (a quarter of it, with the base core's fallback, the 100 MHz system
+clock). `sudo de25-fpga status` says so, from the kernel's warning `PTP reference clock is
+from the FPGA, but altr,f2h_ptp_ref_clk is not set`. To go back: `sudo de25-fpga set
+eth0-clock internal`, then `sudo systemctl halt`, unplug the power and plug it in again.
 
 ### HDMI
 

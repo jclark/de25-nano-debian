@@ -31,9 +31,9 @@ set_component_parameter_value EMAC1_Mode RGMII_with_MDIO
 # their internal PTP clock until Linux sets ptp_clk_sel in the system manager's TSN_GLOBAL
 # register, one bit for all of them (dwmac-socfpga does, when a MAC's device tree node has
 # altr,f2h_ptp_ref_clk; it needs BL31 from de25-nano-u-boot 0.6 on). The base core gives
-# the input the system clock and its overlay does not set the property, so EMAC0's PHC stays
-# as it was; a derived design can clock the PHC from the FPGA, from a 10 MHz reference on a
-# header pin, say.
+# the input the system clock, and its PLL's 400 MHz from a 10 MHz reference on a header pin
+# once U-Boot has asked for one and it has passed its check (src/ptp_refclk.sv); only then
+# does U-Boot set the property.
 set_component_parameter_value FPGA_EMAC_PTP_clk_en true
 save_component
 reload_component_footprint u_agilex_hps

@@ -1,0 +1,70 @@
+# eth0's PTP reference clock from the FPGA: ft_board_setup tells Linux when the boot script has
+# found the clock good (packages/boot/boot.cmd). Applied after qspi-flash.patch, whose
+# ft_board_setup it splits in two.
+--- a/arch/arm/mach-socfpga/misc_soc64.c
++++ b/arch/arm/mach-socfpga/misc_soc64.c
+@@ -350,25 +350,60 @@
+  * answers here, enable the controller in Linux's device tree and give its reference
+  * clock the rate the SDM reported when it handed the flash over.
+  */
+-int ft_board_setup(void *blob, struct bd_info *bd)
++static void ft_qspi(void *blob)
+ {
+ 	u32 hz = cm_get_qspi_controller_clk_hz();
+ 	struct udevice *flash;
+ 	int node;
+ 
+ 	if (!hz || spi_flash_probe_bus_cs(0, 0, &flash))
+-		return 0;
++		return;
+ 
+ 	node = fdt_path_offset(blob, "/clocks/qspi-clk");
+ 	if (node < 0)
+-		return 0;
++		return;
+ 	if (fdt_setprop_u32(blob, node, "clock-frequency", hz))
+-		return 0;
++		return;
+ 
+ 	node = fdt_node_offset_by_compatible(blob, -1, "cdns,qspi-nor");
+ 	if (node >= 0)
+ 		fdt_status_okay(blob, node);
++}
++
++/*
++ * eth0's PTP reference clock. The boot script sets eth0_ptp_ref_clk to "fpga" when the core
++ * has checked the 10 MHz input asked for and gives the MACs the clock made from it: then
++ * ethernet0 gets altr,f2h_ptp_ref_clk, and Linux's dwmac-socfpga selects the FPGA's clock.
++ * The script's account of the check, eth0_clock_status, goes to /chosen as
++ * de25-nano,eth0-clock, where "de25-fpga status" reads it.
++ */
++static void ft_eth0_clock(void *blob)
++{
++	const char *s = env_get("eth0_clock_status");
++	int node;
+ 
++	if (s) {
++		node = fdt_path_offset(blob, "/chosen");
++		if (node < 0)
++			node = fdt_add_subnode(blob, 0, "chosen");
++		if (node < 0 || fdt_setprop_string(blob, node, "de25-nano,eth0-clock", s))
++			printf("eth0 clock: could not record the status in /chosen\n");
++	}
++
++	s = env_get("eth0_ptp_ref_clk");
++	if (!s || strcmp(s, "fpga"))
++		return;
++	node = fdt_path_offset(blob, "ethernet0");
++	if (node < 0 || fdt_setprop_empty(blob, node, "altr,f2h_ptp_ref_clk"))
++		printf("eth0 clock: could not set altr,f2h_ptp_ref_clk on ethernet0: eth0 keeps its own clock\n");
++	else
++		printf("eth0 clock: altr,f2h_ptp_ref_clk set on ethernet0\n");
++}
++
++int ft_board_setup(void *blob, struct bd_info *bd)
++{
++	ft_qspi(blob);
++	ft_eth0_clock(blob);
+ 	return 0;
+ }
+ #endif

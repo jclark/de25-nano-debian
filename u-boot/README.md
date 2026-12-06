@@ -5,7 +5,7 @@ flowchart LR
   s1(["altera-fpga/arm-trusted-firmware"]) --> a["Build TF-A"] --> b[/"bl31.bin"/] --> c["Build U-Boot"]
   s4(["tf-a-cmd-desc-wrap.patch,<br/>tf-a-tsn-global.patch"]) --> a
   s2(["terasic/u-boot-socfpga"]) --> c
-  s3(["de25-nano.fragment,<br/>qspi-flash.patch"]) --> c
+  s3(["de25-nano.fragment,<br/>qspi-flash.patch,<br/>eth0-clock.patch"]) --> c
   c --> o1[/"u-boot.itb"/]
   c --> o2[/"u-boot-spl-dtb.hex"/]
 ```
@@ -74,7 +74,15 @@ its own toolchain name and the SPL came out a different size.
     the controller's clock to the rate the SDM reported (500 MHz on this board). Altera's
     U-Boot does the same with a script, `linux_qspi_enable`, which cannot be used here
     because the boot menu loads the device tree.
-- The patch also adds a U-Boot command, `sdmflash`, which reads, erases and writes the flash
+- Added here: `eth0-clock.patch`, applied after `qspi-flash.patch`. It adds to
+  `ft_board_setup()` what the boot script has found about eth0's PTP clock
+  ([how-it-works.md](../how-it-works.md), "eth0's PTP clock from a header pin"): when the
+  script sets `eth0_ptp_ref_clk` to `fpga`, `altr,f2h_ptp_ref_clk` on `ethernet0`, which
+  makes Linux take the PHC's clock from the FPGA; and the script's `eth0_clock_status`, as
+  `de25-nano,eth0-clock` in `/chosen`, for `de25-fpga status`. The script cannot do either
+  itself: the boot menu loads the device tree after the script has run. Neither change
+  touches the SPL.
+- The QSPI patch also adds a U-Boot command, `sdmflash`, which reads, erases and writes the flash
   through the SDM's own commands. It works where the SDM keeps the flash, so it is how a
   board with the factory flash contents gets its flash written without JTAG:
   - `sdmflash info`

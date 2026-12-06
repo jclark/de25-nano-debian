@@ -263,4 +263,42 @@ fpga select base >/dev/null
 expect "has been reflashed" "flash-restore" -- fpga flash-restore --yes
 cmp -s "$t/factory" "$t/dev/mtd0" || bad "flash-restore did not write the flash"
 [ ! -e "$fat/fpga.rbf" ] || bad "flash-restore left a core selected"
+
+echo "# eth0's PTP clock"
+gm=$t/proc/device-tree/soc@0/ethernet@10810000
+mkdir -p "$t/proc/device-tree/aliases" "$gm" "$dt"
+printf '/soc@0/ethernet@10810000\000' > "$t/proc/device-tree/aliases/ethernet0"
+rm -f "$fat/eth0-clock.txt" "$dt/de25-nano,eth0-clock" "$t/kernel.log"
+expect "eth0 clock setting: internal" "status: no setting is internal" -- fpga status
+expect "eth0 clock at this boot: its own$" "status: and eth0 on its own clock" -- fpga status
+refuse "set: an unknown setting" -- fpga set eth1-clock jp1-3
+refuse "set eth0-clock: not a pin" -- fpga set eth0-clock jp1-2
+refuse "set eth0-clock: no value" -- fpga set eth0-clock
+[ ! -e "$fat/eth0-clock.txt" ] || bad "a refused set wrote eth0-clock.txt"
+ok "and nothing is written"
+expect "10 MHz input on" "set eth0-clock jp1-3" -- fpga set eth0-clock jp1-3
+[ "$(cat "$fat/eth0-clock.txt")" = "eth0_clock=jp1-3" ] || bad "eth0-clock.txt: $(cat "$fat/eth0-clock.txt")"
+ok "and eth0-clock.txt is what U-Boot reads"
+expect "takes effect at the next boot" "status: a setting not yet booted" -- fpga status
+printf 'jp1-3 in-use 0x186a0\000' > "$dt/de25-nano,eth0-clock"; : > "$gm/altr,f2h_ptp_ref_clk"
+expect "400 MHz made from the 10 MHz on JP1 pin 3 (100000 edges in 10 ms)" "status: in use" -- fpga status
+out=$(fpga status 2>&1); ! echo "$out" | grep -q "next boot" || bad "status says the setting is not booted yet"
+ok "and does not say the setting is pending"
+rm "$gm/altr,f2h_ptp_ref_clk"
+expect "Linux was not told so" "status: in use but no property" -- fpga status
+printf 'jp1-1 no-signal 0x0\000' > "$dt/de25-nano,eth0-clock"
+expect "no 10 MHz on JP1 pin 1 (0 edges in 10 ms" "status: no signal" -- fpga status
+printf 'jp2-3 no-lock 0x186a1\000' > "$dt/de25-nano,eth0-clock"
+expect "the PLL did not lock on JP2 pin 3" "status: no lock" -- fpga status
+printf 'jp2-1 no-block\000' > "$dt/de25-nano,eth0-clock"
+expect "cannot clock eth0" "status: a core without the block" -- fpga status
+printf 'eth0 1: PTP reference clock is from the FPGA, but altr,f2h_ptp_ref_clk is not set\n' > "$t/kernel.log"
+expect "Only a power cycle clears the select" "status: the clock select left from an earlier boot" -- fpga status
+: > "$gm/altr,f2h_ptp_ref_clk"
+out=$(fpga status 2>&1); ! echo "$out" | grep -q "power cycle" || bad "status warns although Linux was told"
+ok "and no warning when Linux was told to use the FPGA's clock"
+expect "a reboot does not change that" "set eth0-clock internal while on the FPGA's clock" -- fpga set eth0-clock internal
+[ ! -e "$fat/eth0-clock.txt" ] || bad "set internal left eth0-clock.txt"
+ok "and removes eth0-clock.txt"
+rm -f "$gm/altr,f2h_ptp_ref_clk" "$dt/de25-nano,eth0-clock" "$t/kernel.log"
 echo "all $n tests passed"
