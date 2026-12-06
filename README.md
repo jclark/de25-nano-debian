@@ -12,8 +12,8 @@ The motivating use is precise timing. The board's Ethernet PTP clock (PHC) can t
 pulse-per-second (PPS) signal in hardware, so the DE25-Nano can serve as a PTP grandmaster
 with [SatPulse](https://satpulse.net/), or as an NTP server with chrony using a PHC refclock
 with `extpps`.
-The PHC can also be clocked from a 10 MHz reference on a header pin instead of the board's
-crystal ([how-it-works.md](how-it-works.md), "eth0's PTP clock from a header pin").
+As an advanced feature, the PHC can also be clocked from a 10 MHz reference on a header pin
+([how-it-works.md](how-it-works.md), "eth0's PTP clock from the FPGA").
 
 There are two ways to use it:
 

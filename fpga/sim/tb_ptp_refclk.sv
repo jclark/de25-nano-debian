@@ -1,17 +1,19 @@
 // Test bench for src/ptp_refclk.sv, at the parameters it is built with (Verilator 5, --binary
-// --timing; run by run-ptp-refclk.sh). Nine scenarios run side by side, each its own instance
+// --timing; run by run-ptp-refclk.sh). Eleven scenarios run side by side, each its own instance
 // with its own bus driver, inputs and PLL stand-in:
 //   0 nothing written: OFF, the PLL held in reset, the MAC on the system clock; ID and EXPECT
-//   1 a good 10 MHz on JP1 pin 3: IN_USE, the MAC on the PLL's 400 MHz; a second write is
-//     ignored; then the reference stops: LOST, still IN_USE, the MAC still on the PLL
-//   2 nothing on JP1 pin 1 (the pull-up): NO_SIGNAL, count 0
-//   3 9.9 MHz on JP2 pin 1 (1% low): NO_SIGNAL
-//   4 a good 10 MHz on JP2 pin 3, the PLL never locks: NO_LOCK, the PLL back in reset
-//   5 a good 10 MHz, the PLL's lock chatters: NO_LOCK
-//   6 writes of 0, 5, 7, and of 2 with byte 0 not enabled, are ignored; then 1 is taken
-//   7 a reset while the PLL is locking: OFF again; a new selection is then taken and succeeds
-//   8 the lock drops once while settling and comes back: IN_USE
-// Each checks every outcome within 60 ms of its write, and, all through, that the PLL's
+//   1 a good 10 MHz on JP1 pin 3: IN_USE on that pin, the MAC on the PLL's 400 MHz; a second
+//     write is ignored; then the reference stops: LOST, still IN_USE, the MAC still on the PLL
+//   2 nothing on JP1 pin 1 (the pull-up): NO_SIGNAL, count 0; IN_USE on the board's clock
+//   3 9.9 MHz on JP2 pin 1 (1% low): NO_SIGNAL; IN_USE on the board's clock
+//   4 a good 10 MHz on JP2 pin 3, the PLL never locks on a pin: NO_LOCK; the board's clock
+//   5 the PLL's lock chatters on everything: NO_LOCK, then FAILED; the PLL back in reset
+//   6 writes of 0, 6, 7, and of 2 with byte 0 not enabled, are ignored; then 1 is taken
+//   7 a reset while the PLL is locking: OFF again; a new request is then taken and succeeds
+//   8 the lock drops once while settling and comes back: IN_USE on the pin
+//   9 the board's clock asked for: IN_USE on it
+//  10 the board's clock asked for, the PLL never locks: FAILED
+// Each checks every outcome within 80 ms of its write, and, all through, that the PLL's
 // reference mux changes only after its reset has been held for 16 clocks, and that the
 // reference is released only 16 clocks after the mux changed. A good run ends with
 // "RESULT: 0 errors".
@@ -62,7 +64,7 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
     logic        rst_n = 1'b0;
     logic [3:0]  pin;
     logic        pll_ref, pll_rst, pll_locked, pll_clk, emac_clk;
-    logic        refuse = 0, chatter = 0, drop_once = 0;
+    logic        refuse_all = 0, refuse_pin = 0, chatter = 0, drop_once = 0;
     logic [4:0]  address = 0;
     logic        read = 0, write = 0;
     logic [31:0] writedata = 0;
@@ -74,6 +76,7 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
     refgen g1 (pin[1]);
     refgen g2 (pin[2]);
     refgen g3 (pin[3]);
+    wire refuse = refuse_all || (refuse_pin && dut.mux != 3'd5);
     pll_model pll (.refin(pll_ref), .rst(pll_rst), .refuse(refuse), .chatter(chatter),
                    .drop_once(drop_once), .locked(pll_locked), .clk_out(pll_clk));
     ptp_refclk dut (.clk(clk), .rst_n(rst_n), .pin(pin), .pll_ref(pll_ref), .pll_rst(pll_rst),
@@ -100,28 +103,28 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
     // Edges of the MAC's clock in 1 us: 100 on the system clock, 400 on the PLL's.
     int emac_edges = 0;
     always @(posedge emac_clk) emac_edges++;
-    task automatic emac_rate(output int n);
+    task automatic expect_rate(input int want, input string what);
         int n0 = emac_edges;
         #1000000;
-        n = emac_edges - n0;
+        if (emac_edges - n0 < want - 2 || emac_edges - n0 > want + 2)
+            fail($sformatf("the MAC's clock: %0d edges in 1 us, wanted %0d (%s)", emac_edges - n0, want, what));
     endtask
-    task automatic expect_rate(input int want, input string what);
-        int n;
-        emac_rate(n);
-        if (n < want - 2 || n > want + 2) fail($sformatf("the MAC's clock: %0d edges in 1 us, wanted %0d (%s)", n, want, what));
-    endtask
-    // Wait for STATUS to leave CHECKING, at most 60 ms; return it and the time taken.
+    // Wait for STATUS to leave CHECKING, at most 80 ms; return it and the time taken.
     task automatic wait_done(output logic [31:0] st, output time took);
         time t0 = $time;
         do begin
             #100000000;                            // 100 us
             rd(5'h08, st);
-        end while (st[2:0] == 3'd1 && $time - t0 < 64'd60_000_000_000);
+        end while (st[2:0] == 3'd1 && $time - t0 < 64'd80_000_000_000);
         took = $time - t0;
-        if (st[2:0] == 3'd1) fail("still CHECKING 60 ms after the write");
+        if (st[2:0] == 3'd1) fail("still CHECKING 80 ms after the write");
+        $display("scenario %0d: STATUS %h after %0d ms", N, st, took / 64'd1_000_000_000);
     endtask
-    task automatic expect_state(input logic [31:0] st, input logic [2:0] want, input string what);
-        if (st[2:0] != want) fail($sformatf("STATE %0d, wanted %0d (%s)", st[2:0], want, what));
+    // STATUS: STATE 2:0, SOURCE 6:4, PIN 9:8, bit 16 locked, 17 LOST, 18 the MAC on the PLL.
+    task automatic expect_status(input logic [31:0] st, input logic [2:0] state,
+                                 input logic [2:0] src, input logic [1:0] pres, input string what);
+        if (st[2:0] != state || st[6:4] != src || st[9:8] != pres || st[18] != (state == 3'd2))
+            fail($sformatf("STATUS %h: wanted state %0d source %0d pin %0d (%s)", st, state, src, pres, what));
     endtask
 
     // Monitor: the reference mux changes only after 16 clocks of reset; release only 16 clocks
@@ -138,7 +141,6 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
         rst_clocks = pll_rst ? rst_clocks + 1 : 0;
         mux_was = dut.mux; rst_was = pll_rst;
     end
-
     // Times the lock dropped while settling (the wait starts again).
     int redrops = 0;
     always @(posedge clk) if (dut.st == dut.S_SETTLE && !dut.lk[1]) redrops++;
@@ -150,8 +152,9 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
         case (N)
             1, 5, 8: begin g1.on = 1; g1.ofs = 12345; end
             3:       begin g2.on = 1; g2.period = 101010; g2.high = 50505; end
-            4:       begin g3.on = 1; refuse = 1; end
+            4:       begin g3.on = 1; refuse_pin = 1; end
             6, 7:    begin g0.on = 1; g0.ofs = 777; end
+            10:      refuse_all = 1;
             default: ;
         endcase
         if (N == 5) chatter = 1;
@@ -161,72 +164,68 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
         repeat (20) @(posedge clk);
         case (N)
             0: begin
-                rd(5'h00, d); if (d != 32'h3043_4b31) fail($sformatf("ID %h", d));
+                rd(5'h00, d); if (d != 32'h3043_4b32) fail($sformatf("ID %h", d));
                 rd(5'h10, d); if (d != 32'd100_000) fail($sformatf("EXPECT %0d", d));
                 #(64'd60_000_000_000);
-                rd(5'h08, st); expect_state(st, 3'd0, "nothing written");
+                rd(5'h08, st); expect_status(st, 3'd0, 3'd0, 2'd0, "nothing written");
                 rd(5'h04, d); if (d != 0) fail("SEL not 0");
                 if (!pll_rst) fail("the PLL is not held in reset");
                 expect_rate(100, "nothing written");
             end
-            1, 5, 8: begin
+            1, 8: begin
                 wr(5'h04, 2);
-                rd(5'h08, st); expect_state(st, 3'd1, "just after the write");
+                rd(5'h08, st); if (st[2:0] != 3'd1) fail("not CHECKING just after the write");
                 wait_done(st, took);
-                $display("scenario %0d: STATUS %h after %0d ms", N, st, took / 64'd1_000_000_000);
-                if (N == 5) begin
-                    expect_state(st, 3'd4, "the lock chatters");
-                    if (!pll_rst) fail("the PLL is not back in reset");
-                    expect_rate(100, "NO_LOCK");
-                end else begin
-                    expect_state(st, 3'd2, "a good 10 MHz");
-                    if (N == 8 && redrops == 0) fail("the lock never dropped while settling");
-                    if (!st[10] || !st[8] || st[9]) fail($sformatf("STATUS %h: wanted use, locked, not lost", st));
-                    rd(5'h0c, d); if (d < 99_750 || d > 100_250) fail($sformatf("COUNT %0d", d));
-                    expect_rate(400, "IN_USE");
-                    wr(5'h04, 4);
-                    rd(5'h04, d); if (d != 2) fail($sformatf("a second write changed SEL to %0d", d));
-                    if (N == 1) begin
-                        g1.on = 0;                     // the reference stops
-                        #10000000;
-                        rd(5'h08, st);
-                        if (st[2:0] != 3'd2 || !st[9] || !st[10] || st[8])
-                            fail($sformatf("STATUS %h after the reference stopped: wanted IN_USE, LOST, not locked", st));
-                        g1.on = 1;                     // back: LOST stays
-                        #10000000;
-                        rd(5'h08, st);
-                        if (!st[9] || !st[8]) fail($sformatf("STATUS %h: LOST must stay, locked again", st));
-                        expect_rate(400, "after LOST");
-                    end
+                expect_status(st, 3'd2, 3'd2, 2'd1, "a good 10 MHz on JP1 pin 3");
+                if (!st[16] || st[17]) fail($sformatf("STATUS %h: wanted locked, not lost", st));
+                rd(5'h0c, d); if (d < 99_750 || d > 100_250) fail($sformatf("COUNT %0d", d));
+                expect_rate(400, "IN_USE");
+                wr(5'h04, 4);
+                rd(5'h04, d); if (d != 2) fail($sformatf("a second write changed SEL to %0d", d));
+                if (N == 8 && redrops == 0) fail("the lock never dropped while settling");
+                if (N == 1) begin
+                    g1.on = 0;                     // the reference stops
+                    #10000000;
+                    rd(5'h08, st);
+                    if (st[2:0] != 3'd2 || !st[17] || !st[18] || st[16])
+                        fail($sformatf("STATUS %h after the reference stopped: wanted IN_USE, LOST, not locked", st));
+                    g1.on = 1;                     // back: LOST stays
+                    #10000000;
+                    rd(5'h08, st);
+                    if (!st[17] || !st[16]) fail($sformatf("STATUS %h: LOST must stay, locked again", st));
+                    expect_rate(400, "after LOST");
                 end
             end
             2, 3: begin
                 wr(5'h04, N == 2 ? 1 : 3);
                 wait_done(st, took);
-                $display("scenario %0d: STATUS %h after %0d ms", N, st, took / 64'd1_000_000_000);
-                expect_state(st, 3'd3, "no 10 MHz");
+                expect_status(st, 3'd2, 3'd5, 2'd2, "no 10 MHz: the board's clock");
                 rd(5'h0c, d);
                 if (N == 2 && d != 0) fail($sformatf("COUNT %0d with nothing on the pin", d));
                 if (N == 3 && (d < 98_800 || d > 99_200)) fail($sformatf("COUNT %0d at 9.9 MHz", d));
-                if (!pll_rst) fail("the PLL is not held in reset");
-                expect_rate(100, "NO_SIGNAL");
+                expect_rate(400, "the board's clock");
             end
             4: begin
                 wr(5'h04, 4);
                 wait_done(st, took);
-                $display("scenario %0d: STATUS %h after %0d ms", N, st, took / 64'd1_000_000_000);
-                expect_state(st, 3'd4, "the PLL never locks");
+                expect_status(st, 3'd2, 3'd5, 2'd3, "no lock on the pin: the board's clock");
+                expect_rate(400, "the board's clock after NO_LOCK");
+            end
+            5: begin
+                wr(5'h04, 2);
+                wait_done(st, took);
+                expect_status(st, 3'd3, 3'd0, 2'd3, "nothing locks");
                 if (!pll_rst) fail("the PLL is not back in reset");
-                expect_rate(100, "NO_LOCK");
+                expect_rate(100, "FAILED");
             end
             6: begin
-                wr(5'h04, 0); wr(5'h04, 5); wr(5'h04, 7); wr(5'h04, 2, 4'b1110);
+                wr(5'h04, 0); wr(5'h04, 6); wr(5'h04, 7); wr(5'h04, 2, 4'b1110);
                 #1000000;
-                rd(5'h08, st); expect_state(st, 3'd0, "ignored writes");
+                rd(5'h08, st); expect_status(st, 3'd0, 3'd0, 2'd0, "ignored writes");
                 rd(5'h04, d); if (d != 0) fail("an ignored write set SEL");
                 wr(5'h04, 1);
                 wait_done(st, took);
-                expect_state(st, 3'd2, "after the ignored writes");
+                expect_status(st, 3'd2, 3'd1, 2'd1, "after the ignored writes");
             end
             7: begin
                 wr(5'h04, 1);
@@ -234,13 +233,25 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
                 #3000000;
                 rst_n = 0; repeat (5) @(posedge clk); rst_n = 1;
                 repeat (2) @(posedge clk);
-                rd(5'h08, st); expect_state(st, 3'd0, "after the reset");
+                rd(5'h08, st); expect_status(st, 3'd0, 3'd0, 2'd0, "after the reset");
                 rd(5'h04, d); if (d != 0) fail("SEL not cleared by the reset");
                 if (!pll_rst) fail("the reset did not hold the PLL in reset");
                 expect_rate(100, "after the reset");
                 wr(5'h04, 1);
                 wait_done(st, took);
-                expect_state(st, 3'd2, "a selection after the reset");
+                expect_status(st, 3'd2, 3'd1, 2'd1, "a request after the reset");
+            end
+            9, 10: begin
+                wr(5'h04, 5);
+                wait_done(st, took);
+                if (N == 9) begin
+                    expect_status(st, 3'd2, 3'd5, 2'd0, "the board's clock asked for");
+                    expect_rate(400, "the board's clock");
+                end else begin
+                    expect_status(st, 3'd3, 3'd0, 2'd0, "the board's clock does not lock");
+                    if (!pll_rst) fail("the PLL is not back in reset");
+                    expect_rate(100, "FAILED");
+                end
             end
             default: ;
         endcase
@@ -251,7 +262,7 @@ endmodule
 module tb_ptp_refclk;
     logic clk = 0;
     always #5000 clk = ~clk;                       // 100 MHz
-    localparam int NS = 9;
+    localparam int NS = 11;
     int errors [NS];
     bit done [NS];
     for (genvar i = 0; i < NS; i++) begin : s

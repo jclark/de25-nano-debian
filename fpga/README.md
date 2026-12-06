@@ -40,7 +40,7 @@ What the base core gives Linux:
 
 | On the board | In Linux |
 |---|---|
-| JP1 and JP2 pins 1 and 3, inputs; pins 2 and 4, driven low | eth0's PTP clock made from a 10 MHz reference on one of the inputs, when asked for (below, "eth0's PTP clock from a header pin"); otherwise eth0's own |
+| JP1 and JP2 pins 1 and 3, inputs; pins 2 and 4, driven low | When set up (`de25-fpga set eth0-clock`), eth0's PTP clock made by the FPGA from a 10 MHz reference on one of the inputs (below, "eth0's PTP clock from the FPGA"); by default eth0 uses its own |
 | JP1 pin 14, input | PTP clock external timestamp, channel 1 (`extts`): a GNSS receiver's pulse per second |
 | JP1 pin 6, output | PTP clock periodic output, channel 1 (`perout`) |
 | JP1 pin 8 TX, pin 10 RX | UART0, `/dev/ttyS1` |
@@ -107,7 +107,7 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `top-level.patch` | The changes to the three files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints |
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
 | `src/hdmi_scanout.sv` | The video block: generates the 1080p60 video timing and reads the frame buffer from system RAM. Its header comment describes it. |
-| `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it, and gives eth0 its output. Its header comment describes it and its registers. |
+| `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives eth0 its output. Its header comment describes it and its registers. |
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
 | `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | The PLL's 10 MHz reference clock, read before the PLL's own constraints so that they make its 400 MHz clock from it; the controller's synchronisers |
 | `sim/` | Test benches for the video block and for eth0's PTP clock controller, and their runners |
@@ -188,7 +188,10 @@ places, and a derived design's files take the place of the base's.
   (`tcl/sys_pll.tcl` says why), so a derived design built on such a base and timed by this
   clock, a soft UART's clock frequency in its overlay say, is off by a factor of two there.
 
-### eth0's PTP clock from a header pin
+### eth0's PTP clock from the FPGA
+
+An advanced feature, off by default: without it eth0 uses its own PTP clock and the base core
+does nothing here. [how-it-works.md](../how-it-works.md) has the user's view.
 
 The SoC settings offer the MACs a PTP reference clock from the FPGA (`FPGA_EMAC_PTP_clk_en`,
 since HPS image 0.3). One bit chooses between it and the clock manager's for all three MACs:
@@ -200,23 +203,33 @@ register. The rate: the SoC settings record the MACs' internal PTP clock as 400 
 (`Periph_emac_ptp_freq_override`) and the kernel takes the rate of `ptp_ref` from the clock
 manager, so the clock from the FPGA must be 400 MHz too.
 
+Two things turn it on, and `de25-fpga set eth0-clock` keeps them together:
+
+- an overlay in `/boot/dtbo`, `eth0-fpga-clock.dtbo` (from `de25-nano-fpga-tools`), which puts
+  `altr,f2h_ptp_ref_clk` on `&gmac0`. The boot menu applies it with the core's overlay, so
+  Linux is told to use the FPGA's clock only when a core is loaded;
+- `/boot/firmware/eth0-clock.txt`, `eth0_clock=board` or `eth0_clock=jp1-3` (a pin), which
+  U-Boot's boot script reads to tell the core what to make the clock from.
+
 The base core drives that input itself (`emac_ptp_ref_clk` in the top level) from
 `src/ptp_refclk.sv`, on the system clock:
 
 - Out of reset it gives the input the system clock, as the base always has, and holds its
   PLL in reset; no MAC counts it unless `ptp_clk_sel` is set.
-- U-Boot's boot script, when `/boot/firmware/eth0-clock.txt` names a pin, writes it to SEL
-  once after loading the core. The controller counts the pin's edges over two 10 ms gates
-  (each must be within 0.25% of 10 MHz), then, with the PLL held in reset, sets the PLL's
-  reference mux to the pin, releases the reset and waits for a lock that holds for 1.3 ms,
-  within 21 ms of the release. If all of that passes, the input changes over to the PLL's
-  400 MHz and stays on it until the FPGA is reset or loaded again; if not, the PLL goes back
-  into reset and the input keeps the system clock. A later write to SEL is ignored.
-- The script waits for the outcome (about 21 ms; at most 200 ms) and, only if the clock is
-  in use, has U-Boot add `altr,f2h_ptp_ref_clk` to `ethernet0` in Linux's device tree
-  (`u-boot/eth0-clock.patch`, in `ft_board_setup()`; the boot menu loads the device tree after
-  the script, so the script cannot do it). The outcome goes to the console and to `/chosen`,
-  where `de25-fpga status` reads it ([how-it-works.md](../how-it-works.md)).
+- The boot script, when `eth0-clock.txt` is there, writes SEL once after loading the core: a
+  pin, or 5 for the board clock (the system clock divided by 10). For a pin, the controller
+  first counts its edges over two 10 ms gates (each must be within 0.25% of 10 MHz). Then,
+  with the PLL held in reset, it sets the PLL's reference mux, releases the reset and waits
+  for a lock that holds for 1.3 ms, within 21 ms of the release. A pin that fails either check
+  is replaced by the board clock, the same way; then the input changes over to the PLL's
+  400 MHz and stays on it until the FPGA is reset or loaded again. Only if even the board
+  clock gives no lock does the input keep the system clock (FAILED). A later write to SEL is
+  ignored. So whenever Linux has been told to use the FPGA's clock, it is a 400 MHz clock.
+- The script waits for the outcome (1 ms for the board clock, 21 ms for a good pin, at most
+  62 ms; it gives up after 200 ms), says on the console what came of it, and keeps it in
+  `/boot/firmware/eth0-clock-result.txt`, rewritten only when it changes, where
+  `de25-fpga status` reads it. Without `eth0-clock.txt` it writes nothing to the core and
+  removes that file.
 
 Pin 3 of each header has no route to any PLL, and JP1 pin 1's only one is the system PLL's,
 so the reference reaches the PLL through a mux in the fabric. The mux may glitch when it
@@ -229,19 +242,20 @@ beside Altera's own peripherals); 32 bits, reads only, except SEL:
 
 | Offset | Name | |
 |---|---|---|
-| 0x00 | ID | `0x30434b31` |
-| 0x04 | SEL | Write 1 to 4 (JP1 pin 1, JP1 pin 3, JP2 pin 1, JP2 pin 3) to use that input: taken only while STATE is OFF, once after each reset. Reads the input taken, 0 for none. |
-| 0x08 | STATUS | Bits 2:0 STATE: 0 OFF (nothing asked), 1 CHECKING, 2 IN_USE, 3 NO_SIGNAL (a count outside the window), 4 NO_LOCK. Bit 8: the PLL is locked now. Bit 9 LOST: the lock has dropped since IN_USE (kept until reset; the input stays on the PLL). Bit 10: the input is the PLL's output. |
-| 0x0C | COUNT | The input's edges in the last 10 ms gate counted (100,000 at 10 MHz) |
+| 0x00 | ID | `0x30434b32` |
+| 0x04 | SEL | Write 1 to 4 (JP1 pin 1, JP1 pin 3, JP2 pin 1, JP2 pin 3) or 5 (the board clock): taken only while STATE is OFF, once after each reset. Reads what was asked for, 0 for nothing. |
+| 0x08 | STATUS | Bits 2:0 STATE: 0 OFF (nothing asked), 1 CHECKING, 2 IN_USE, 3 FAILED. Bits 6:4 SOURCE: the reference in use (1 to 5, as SEL), 0 if none. Bits 9:8 PIN: what became of a pin asked for: 0 nothing yet, 1 in use, 2 NO_SIGNAL (a count outside the window), 3 NO_LOCK. Bit 16: the PLL is locked now. Bit 17 LOST: the lock has dropped since IN_USE (kept until reset; the input stays on the PLL). Bit 18: the input is the PLL's output. |
+| 0x0C | COUNT | The pin's edges in the last 10 ms gate counted (100,000 at 10 MHz) |
 | 0x10 | EXPECT | 100,000 |
 
 The bridges between the SoC and these registers carry no error responses, so reading
 0x20010100 with a core that does not have them (one built on an earlier base) does no harm:
-the ID is then not `0x30434b31`, and the boot script leaves the core alone.
+the ID is then not `0x30434b32`, and the boot script leaves the core alone and says that
+Linux is being told about a clock that is not there.
 
 A derived design reads the four inputs if it wants them, and does not drive
-`emac_ptp_ref_clk` or set `altr,f2h_ptp_ref_clk` in its overlay: the base does both, or
-neither.
+`emac_ptp_ref_clk` or set `altr,f2h_ptp_ref_clk` in its overlay: the base and
+`de25-fpga set eth0-clock` do that.
 
 What a derived design must not do: change the SoC settings (`apply.sh` fails if it does),
 use a pin the base uses, or edit a file of the base's. If it needs something the hooks do
@@ -328,17 +342,18 @@ fpga/sim/run-ptp-refclk.sh
 fpga/formal/run.sh
 ```
 
-The simulation (Verilator 5, about three minutes, no Quartus and no board) runs nine cases at
-the parameters the design is built with: nothing asked; a good 10 MHz, then lost; no signal; 1%
-low; a PLL that never locks; one that chatters; writes to SEL that must be ignored; a reset
-while locking; a lock that drops once while settling. A good run ends with
-`RESULT: 0 errors`. The formal checks (OSS CAD Suite: `sby`, `yosys` with the slang plugin,
-`bitwuzla`; a few seconds) prove with small parameters, for every input sequence, that the
-mux changes only while the PLL has been held in reset, that the input changes to the PLL only
-after two good counts and a lasting lock, that the choice is taken once, that a lost lock
-stays reported, and, by bounded checks, that a selection always ends; they end with
-`formal: all passed` and every cover statement reached. Change the controller only with both
-passing.
+The simulation (Verilator 5, about three minutes, no Quartus and no board) runs eleven cases
+at the parameters the design is built with: nothing asked; a good 10 MHz, then lost; no signal
+and 1% low (both end on the board clock); a pin the PLL does not lock on (the board clock);
+nothing locking at all (FAILED); writes to SEL that must be ignored; a reset while locking; a
+lock that drops once while settling; the board clock asked for, locking and not. A good run
+ends with `RESULT: 0 errors`. The formal checks (OSS CAD Suite: `sby`, `yosys` with the slang
+plugin, `bitwuzla`; a few seconds) prove with small parameters, for every input sequence, that
+the mux changes only while the PLL has been held in reset, at most twice, that the input
+changes to the PLL only after a lasting lock and, for a pin, two good counts, that a pin that
+fails is never used, that the request is taken once, that a lost lock stays reported, and, by
+bounded checks, that a request always ends; they end with `formal: all passed` and every cover
+statement reached. Change the controller only with both passing.
 
 ### The video block's simulation
 

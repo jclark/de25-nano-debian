@@ -75,7 +75,7 @@
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +207,36 @@
+@@ -157,6 +207,37 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -85,9 +85,10 @@
 +    wire         hub_cnt_clk;
 +    wire [63:0]  hub_cnt;
 +    // The PTP reference clock input from the FPGA (emac_ptp_clk), driven by ptp_refclk below:
-+    // the system clock, or 400 MHz from a 10 MHz input once U-Boot has asked for one and it
-+    // has passed. A MAC counts it only if its device tree node has altr,f2h_ptp_ref_clk, which
-+    // U-Boot adds then (the System Manager's ptp_clk_sel, set by Linux, chooses it).
++    // the system clock, or 400 MHz made from a 10 MHz pin or the board clock once U-Boot has
++    // asked for it. A MAC counts it only if its device tree node has altr,f2h_ptp_ref_clk (then
++    // the System Manager's ptp_clk_sel, set by Linux, chooses it): the overlay that
++    // "de25-fpga set eth0-clock" installs.
 +    wire         emac_ptp_ref_clk;
 +    wire         ptp_ref_in, ptp_ref_pll_rst, ptp_ref_pll_clk, ptp_ref_pll_locked;
 +    wire [4:0]   ptp_ref_csr_address;
@@ -112,7 +113,7 @@
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -237,7 +317,197 @@
+@@ -237,7 +318,197 @@
          //
          // NiosV subsys PIO
          .niosv_pio_in_export                  (niosv_pio_in),
@@ -277,8 +278,8 @@
 +    end
 +    assign hdmi_diag = {hdmi_bad_stretch != 27'd0, hdmi_lost_lock, hdmi_lock_sync[1]};
 +
-+    // eth0's PTP reference clock: off until U-Boot selects an input (registers at 0x20010100);
-+    // src/ptp_refclk.sv says how it is checked and taken.
++    // eth0's PTP reference clock: off until U-Boot asks for a reference (registers at
++    // 0x20010100); src/ptp_refclk.sv says how it is checked and taken.
 +    ptp_refclk u_ptp_refclk (
 +        .clk               (sys_clk_100),
 +        .rst_n             (sys_clk_100_reset_n),

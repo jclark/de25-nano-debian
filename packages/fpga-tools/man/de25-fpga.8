@@ -21,7 +21,7 @@ de25-fpga \- manage the configuration of the DE25-Nano's FPGA
 .RI [ file ]
 .br
 .B de25-fpga set eth0-clock
-.IR pin | \fBinternal\fR
+.IR clock
 .SH DESCRIPTION
 The DE25-Nano's chip is configured in two phases, in what Altera calls HPS boot first mode.
 .PP
@@ -91,7 +91,7 @@ and the running core.
 If a core was selected but is not running, say why, as far as can be told.
 What the flash holds is shown only to root, who alone can read it: which installed HPS
 image it is, its HPS IO hash, and the installed cores with that hash, which load on it.
-Then eth0's PTP clock: the setting, what U-Boot found at this boot and why, and, when run
+Then eth0's PTP clock: the setting, what eth0 counts at this boot and why, and, when run
 as root, whether the clock select was left from an earlier boot (see
 .BR "ETH0'S PTP CLOCK" ).
 .TP
@@ -157,21 +157,16 @@ it takes the saved file on the card, if there is exactly one.
 The file must be the whole flash, 16 MiB.
 With the factory contents back and Terasic's card in the board, the board is as it came.
 .TP
-.BI "set eth0-clock" " pin"
-From the next boot on, make eth0's PTP clock from a 10 MHz input on
-.IR pin :
-.B jp1-1
-or
-.B jp1-3
-(pin 1 or 3 of header JP1),
-.B jp2-1
-or
-.B jp2-3
-(the same on JP2).
-.TP
-.B set eth0-clock internal
-From the next boot on, leave eth0 its own PTP clock.
-This is the setting until another is made.
+.BI "set eth0-clock" " clock"
+From the next boot on, the clock eth0's PTP clock counts (see
+.BR "ETH0'S PTP CLOCK" ):
+.B internal
+(the default): its own;
+.BR board :
+400 MHz made by the FPGA from the board clock;
+.BR jp1-1 ", " jp1-3 ", " jp2-1 " or " jp2-3 :
+400 MHz made by the FPGA from a 10 MHz input on that pin (pin 1 or 3 of header JP1 or JP2),
+or from the board clock if the pin fails its check at boot.
 .SH OPTIONS
 .TP
 .B \-\-yes
@@ -207,31 +202,43 @@ eth0's PTP hardware clock (its PHC, the clock that
 and
 .BR phc2sys (8)
 steer and that timestamps its packets) counts a 400 MHz clock.
-By default that is the SoC's own, made from the board's 25 MHz crystal.
-With the base core, or a core built on it, it can instead be made from a 10 MHz reference
-(a GNSS-disciplined oscillator, say) on pin 1 or 3 of either header: 3.3 V logic, a square
-wave.
-Pins 2 and 4 of each header are driven low, a return beside each input.
-.PP
-The setting is a file on the card,
-.IR /boot/firmware/eth0-clock.txt ,
-which
+By default that is eth0's own, made in the SoC from the board's 25 MHz crystal, and
+nothing here changes that until
 .B set eth0-clock
-writes or removes; it takes effect at the next boot.
-At each boot U-Boot asks the core to check the pin once: that its rate is within 0.25% of
-10 MHz, over two 10 ms counts, and that the core's PLL locks on it and stays locked.
-That takes about 20 ms.
-If it passes, the core gives eth0 400 MHz made from it and U-Boot tells Linux so; if not,
-eth0 keeps its own clock.
-U-Boot prints the outcome on the serial console, and
+is given another value.
+.PP
+As an advanced feature, the FPGA can make that clock instead: from a 10 MHz reference (a
+GNSS-disciplined oscillator, say) on pin 1 or 3 of either header, 3.3 V logic, a square
+wave; or from the board clock.
+Pins 2 and 4 of each header are driven low, a return beside each input.
+It needs a core built on de25-nano-core-base 0.6 or later.
+.PP
+.B set eth0-clock
+with a pin or
+.B board
+installs the overlay
+.IR /boot/dtbo/eth0-fpga-clock.dtbo ,
+which tells Linux to take eth0's PTP clock from the FPGA, and writes
+.IR /boot/firmware/eth0-clock.txt ,
+which tells U-Boot what the FPGA is to make it from;
+.B internal
+removes both.
+It takes effect at the next boot.
+At each boot U-Boot has the core make the clock, once.
+A pin is checked first: its rate must be within 0.25% of 10 MHz, over two 10 ms counts,
+and the core's PLL must lock on it and stay locked; that takes about 20 ms.
+A pin that fails is replaced by the board clock, so that eth0 always has the clock Linux is
+told about.
+U-Boot prints the outcome on the serial console and keeps it in
+.IR /boot/firmware/eth0-clock-result.txt ,
+and
 .B status
 shows it.
-Nothing is tried in its place: not another pin, not a later check.
-If the input fails after the boot, eth0's clock stops with it.
+If the reference fails after the boot, eth0's clock stops with it.
 .PP
-Going back from a 10 MHz input to eth0's own clock, by
+Going back to eth0's own clock, by
 .B set eth0-clock internal
-or by selecting a core that has no use for the input, needs the power cycled, not a reboot:
+or by selecting a core that does not make the clock, needs the power cycled, not a reboot:
 the SoC's clock select (the System Manager's
 .BR ptp_clk_sel )
 is set for all its MACs together and only a cold reset clears it.
@@ -279,11 +286,24 @@ and
 the U-Boot that was there before the last change.
 .TP
 .I /boot/firmware/eth0-clock.txt
-The pin eth0's PTP clock is to be made from, as
+What the FPGA makes eth0's PTP clock from, as
+.B eth0_clock=board
+or
 .BR eth0_clock=jp1-3 ,
 written by
 .BR "set eth0-clock" .
-Without it, eth0 keeps its own clock.
+Without it, eth0 uses its own clock.
+.TP
+.I /boot/firmware/eth0-clock-result.txt
+What U-Boot found at the last boot with
+.IR eth0-clock.txt :
+the outcome, the reference in use, the pin asked for and what became of it, and the pin's
+edges in 10 ms.
+.TP
+.I /boot/dtbo/eth0-fpga-clock.dtbo
+With
+.IR eth0-clock.txt :
+the overlay that tells Linux to take eth0's PTP clock from the FPGA.
 .TP
 .I /boot/dtbo/fpga.dtbo
 The selected core's overlay, which the boot menu names.
@@ -311,11 +331,6 @@ Left by U-Boot if the write failed: the step it failed in.
 .TP
 .I /proc/device-tree/chosen/de25-nano,core
 The name of the running core, from its overlay.
-.TP
-.I /proc/device-tree/chosen/de25-nano,eth0-clock
-What U-Boot found when it checked the pin of
-.IR eth0-clock.txt :
-the pin, the outcome, and the 10 MHz input's edges in 10 ms.
 .SH EXAMPLES
 A new board, with its factory flash contents:
 .PP

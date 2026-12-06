@@ -71,6 +71,8 @@ tools)
     install -m 644 "$t/de25-hdmi-init.service" "$stage/usr/lib/systemd/system/de25-hdmi-init.service"
     install -m 644 "$t/de25-fan.default" "$stage/etc/default/de25-fan"
     gzip -9n -c "$t/man/de25-fpga.8" > "$stage/usr/share/man/man8/de25-fpga.8.gz"
+    install -d "$stage/usr/lib/de25-nano"
+    dtc -q -I dts -O dtb -o "$stage/usr/lib/de25-nano/eth0-fpga-clock.dtbo" "$t/eth0-fpga-clock.dtso"
     echo /etc/default/de25-fan > "$stage/DEBIAN/conffiles"
     copyright de25-nano-fpga-tools < "$here/../LICENSE"
     script postinst <<'EOF'

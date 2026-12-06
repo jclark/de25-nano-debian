@@ -1,4 +1,4 @@
-# eth0's PTP reference clock from a header pin (src/ptp_refclk.sv), Platform Designer part in
+# eth0's PTP reference clock from the FPGA (src/ptp_refclk.sv), Platform Designer part in
 # fabric_subsys.qsys: an Avalon-MM bridge for the controller's registers behind the peripheral
 # bridge on the SoC's lightweight HPS-to-FPGA bridge, at offset 0x10100 (32 bytes; 0x20010100
 # from the SoC), beside Altera's own peripherals at 0x10000 to 0x1008f. Exported as ptp_ref_csr.

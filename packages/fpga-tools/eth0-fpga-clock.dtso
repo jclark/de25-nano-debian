@@ -1,0 +1,11 @@
+// eth0's PTP clock from the FPGA. "de25-fpga set eth0-clock" (anything but internal) puts this
+// overlay in /boot/dtbo, and the boot menu applies it with the core's overlay. Linux's
+// dwmac-socfpga then sets ptp_clk_sel in the System Manager (one bit for all the MACs, cleared
+// only by a cold reset), and eth0's PHC counts the clock the core makes: 400 MHz from a 10 MHz
+// pin or from the board clock (U-Boot's boot.scr asks the core for it). See how-it-works.md.
+/dts-v1/;
+/plugin/;
+
+&gmac0 {
+	altr,f2h_ptp_ref_clk;
+};

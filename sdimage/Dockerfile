@@ -3,5 +3,5 @@
 FROM debian:trixie
 RUN apt-get update && apt-get install -y --no-install-recommends \
       mmdebstrap arch-test debian-archive-keyring ca-certificates \
-      e2fsprogs dosfstools mtools fdisk uuid-runtime openssl u-boot-tools \
+      e2fsprogs dosfstools mtools fdisk uuid-runtime openssl u-boot-tools device-tree-compiler \
     && rm -rf /var/lib/apt/lists/*

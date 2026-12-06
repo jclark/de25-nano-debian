@@ -266,39 +266,55 @@ cmp -s "$t/factory" "$t/dev/mtd0" || bad "flash-restore did not write the flash"
 
 echo "# eth0's PTP clock"
 gm=$t/proc/device-tree/soc@0/ethernet@10810000
-mkdir -p "$t/proc/device-tree/aliases" "$gm" "$dt"
+mkdir -p "$t/proc/device-tree/aliases" "$gm" "$dt" "$lib"
 printf '/soc@0/ethernet@10810000\000' > "$t/proc/device-tree/aliases/ethernet0"
-rm -f "$fat/eth0-clock.txt" "$dt/de25-nano,eth0-clock" "$t/kernel.log"
+printf 'overlay' > "$lib/eth0-fpga-clock.dtbo"
+r=$fat/eth0-clock-result.txt; ov=$t/boot/dtbo/eth0-fpga-clock.dtbo
+rm -f "$fat/eth0-clock.txt" "$r" "$t/kernel.log" "$ov"
 expect "eth0 clock setting: internal" "status: no setting is internal" -- fpga status
 expect "eth0 clock at this boot: its own$" "status: and eth0 on its own clock" -- fpga status
 refuse "set: an unknown setting" -- fpga set eth1-clock jp1-3
-refuse "set eth0-clock: not a pin" -- fpga set eth0-clock jp1-2
+refuse "set eth0-clock: not a clock" -- fpga set eth0-clock jp1-2
 refuse "set eth0-clock: no value" -- fpga set eth0-clock
-[ ! -e "$fat/eth0-clock.txt" ] || bad "a refused set wrote eth0-clock.txt"
+[ ! -e "$fat/eth0-clock.txt" ] && [ ! -e "$ov" ] || bad "a refused set wrote something"
 ok "and nothing is written"
-expect "10 MHz input on" "set eth0-clock jp1-3" -- fpga set eth0-clock jp1-3
+expect "from a 10 MHz" "set eth0-clock jp1-3" -- fpga set eth0-clock jp1-3
 [ "$(cat "$fat/eth0-clock.txt")" = "eth0_clock=jp1-3" ] || bad "eth0-clock.txt: $(cat "$fat/eth0-clock.txt")"
 ok "and eth0-clock.txt is what U-Boot reads"
-expect "takes effect at the next boot" "status: a setting not yet booted" -- fpga status
-printf 'jp1-3 in-use 0x186a0\000' > "$dt/de25-nano,eth0-clock"; : > "$gm/altr,f2h_ptp_ref_clk"
-expect "400 MHz made from the 10 MHz on JP1 pin 3 (100000 edges in 10 ms)" "status: in use" -- fpga status
-out=$(fpga status 2>&1); ! echo "$out" | grep -q "next boot" || bad "status says the setting is not booted yet"
-ok "and does not say the setting is pending"
+cmp -s "$lib/eth0-fpga-clock.dtbo" "$ov" || bad "the overlay is not in /boot/dtbo"
+ok "and the overlay is in /boot/dtbo"
+expect "made by the FPGA from the 10 MHz on JP1 pin 3" "status: the setting" -- fpga status
+expect "from the board clock" "set eth0-clock board" -- fpga set eth0-clock board
+[ "$(cat "$fat/eth0-clock.txt")" = "eth0_clock=board" ] || bad "eth0-clock.txt: $(cat "$fat/eth0-clock.txt")"
+ok "and eth0-clock.txt names the board clock"
+fpga set eth0-clock jp1-3 >/dev/null
+: > "$gm/altr,f2h_ptp_ref_clk"
+printf 'eth0_clock_result=in-use jp1-3 jp1-3 in-use 0x186a0\n' > "$r"
+expect "400 MHz made by the FPGA from the 10 MHz on JP1 pin 3" "status: a pin in use" -- fpga status
+printf 'eth0_clock_result=in-use board jp1-1 no-signal 0x0\n' > "$r"
+expect "400 MHz made by the FPGA from the board clock" "status: the board clock after a pin failed" -- fpga status
+expect "no 10 MHz on JP1 pin 1: 0 edges in 10 ms" "status: and why the pin failed" -- fpga status
+printf 'eth0_clock_result=in-use board jp2-3 no-lock 0x186a1\n' > "$r"
+expect "the PLL did not lock on JP2 pin 3" "status: a pin the PLL did not lock on" -- fpga status
+printf 'eth0_clock_result=failed none jp1-3 no-lock 0x186a0\n' > "$r"
+expect "the FPGA made none" "status: nothing locked" -- fpga status
+expect "not counting a proper clock" "status: and what to do" -- fpga status
+printf 'eth0_clock_result=no-block none jp1-3 none\n' > "$r"
+expect "the running core cannot make it" "status: a core without the block" -- fpga status
 rm "$gm/altr,f2h_ptp_ref_clk"
-expect "Linux was not told so" "status: in use but no property" -- fpga status
-printf 'jp1-1 no-signal 0x0\000' > "$dt/de25-nano,eth0-clock"
-expect "no 10 MHz on JP1 pin 1 (0 edges in 10 ms" "status: no signal" -- fpga status
-printf 'jp2-3 no-lock 0x186a1\000' > "$dt/de25-nano,eth0-clock"
-expect "the PLL did not lock on JP2 pin 3" "status: no lock" -- fpga status
-printf 'jp2-1 no-block\000' > "$dt/de25-nano,eth0-clock"
-expect "cannot clock eth0" "status: a core without the block" -- fpga status
+printf 'eth0_clock_result=no-core none jp1-3 none\n' > "$r"
+expect "its own: no core was loaded" "status: no core loaded" -- fpga status
+rm "$ov"
+expect "is missing" "status: the overlay missing" -- fpga status
+fpga set eth0-clock jp1-3 >/dev/null
+rm "$r"
 printf 'eth0 1: PTP reference clock is from the FPGA, but altr,f2h_ptp_ref_clk is not set\n' > "$t/kernel.log"
 expect "Only a power cycle clears the select" "status: the clock select left from an earlier boot" -- fpga status
 : > "$gm/altr,f2h_ptp_ref_clk"
-out=$(fpga status 2>&1); ! echo "$out" | grep -q "power cycle" || bad "status warns although Linux was told"
+out=$(fpga status 2>&1); ! echo "$out" | grep -q "Only a power cycle" || bad "status warns although Linux was told"
 ok "and no warning when Linux was told to use the FPGA's clock"
 expect "a reboot does not change that" "set eth0-clock internal while on the FPGA's clock" -- fpga set eth0-clock internal
-[ ! -e "$fat/eth0-clock.txt" ] || bad "set internal left eth0-clock.txt"
-ok "and removes eth0-clock.txt"
-rm -f "$gm/altr,f2h_ptp_ref_clk" "$dt/de25-nano,eth0-clock" "$t/kernel.log"
+[ ! -e "$fat/eth0-clock.txt" ] && [ ! -e "$ov" ] || bad "set internal left eth0-clock.txt or the overlay"
+ok "and removes eth0-clock.txt and the overlay"
+rm -f "$gm/altr,f2h_ptp_ref_clk" "$t/kernel.log"
 echo "all $n tests passed"

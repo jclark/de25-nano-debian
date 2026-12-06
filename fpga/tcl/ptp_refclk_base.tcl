@@ -1,9 +1,10 @@
-# eth0's PTP reference clock from a header pin (src/ptp_refclk.sv), Platform Designer part in
+# eth0's PTP reference clock from the FPGA (src/ptp_refclk.sv), Platform Designer part in
 # baseline_top.qsys:
 #  - passes up fabric_subsys's ptp_ref_csr (the controller's registers; ptp_refclk_fabric.tcl);
 #  - a PLL from 10 MHz to 400 MHz, the rate the SoC settings record for the MACs' PTP clock.
-#    Its reference comes from the fabric (the controller's mux of the four header pins: pin 3
-#    has no route to any PLL, and JP1 pin 1's only one is the system PLL's), so the fitter
+#    Its reference comes from the fabric (the controller's mux of the four header pins and
+#    the board clock: pin 3 has no route to any PLL, and JP1 pin 1's only one is the system
+#    PLL's), so the fitter
 #    places it where a fabric-fed PLL fits. Its reset is exported: the controller holds it
 #    while the mux changes and whenever the PLL is not wanted.
 # Run after ptp_refclk_fabric.tcl:

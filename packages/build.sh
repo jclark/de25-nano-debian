@@ -30,8 +30,8 @@ fail() { echo "packages/build.sh: $*" >&2; exit 1; }
 . "$top/packages/VERSIONS"
 boot=$(cat "$top/fpga/BOOT_NAME")
 mkdir -p "$out"
-# With dpkg-deb and mkimage on this machine, run here; otherwise in Task I's container.
-if command -v dpkg-deb >/dev/null && command -v mkimage >/dev/null; then
+# With dpkg-deb, mkimage and dtc on this machine, run here; otherwise in Task I's container.
+if command -v dpkg-deb >/dev/null && command -v mkimage >/dev/null && command -v dtc >/dev/null; then
     inner() { sh "$top/packages/inner.sh" "$@"; }
 else
     docker build -q -t de25-nano-sdimage "$top/sdimage" >/dev/null
