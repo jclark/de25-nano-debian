@@ -1,6 +1,6 @@
 # Versions of the packages built here. packages/README.md says when each is raised.
 TOOLS_VERSION=0.4
-UBOOT_VERSION=0.5
+UBOOT_VERSION=0.6
 HPS_IMAGE_VERSION=0.3
 CORE_BASE_VERSION=0.4
 KEYRING_VERSION=0.1

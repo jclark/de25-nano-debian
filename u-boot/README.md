@@ -3,7 +3,7 @@
 ```mermaid
 flowchart LR
   s1(["altera-fpga/arm-trusted-firmware"]) --> a["Build TF-A"] --> b[/"bl31.bin"/] --> c["Build U-Boot"]
-  s4(["tf-a-cmd-desc-wrap.patch"]) --> a
+  s4(["tf-a-cmd-desc-wrap.patch,<br/>tf-a-tsn-global.patch"]) --> a
   s2(["terasic/u-boot-socfpga"]) --> c
   s3(["de25-nano.fragment,<br/>qspi-flash.patch"]) --> c
   c --> o1[/"u-boot.itb"/]
@@ -34,7 +34,7 @@ its own toolchain name and the SPL came out a different size.
 
 - TF-A: `https://github.com/altera-fpga/arm-trusted-firmware`, branch `socfpga_v2.15.0`,
   commit `09c4dc662881`, built with `SOCFPGA_UART_CONFIG=1` and with
-  `tf-a-cmd-desc-wrap.patch`. Only its BL31 is used: it stays resident at EL3, and Linux and
+  `tf-a-cmd-desc-wrap.patch` and `tf-a-tsn-global.patch`. Only its BL31 is used: it stays resident at EL3, and Linux and
   U-Boot reach the chip's Secure Device Manager (SDM) through it.
   - Up to release 0.2 this was Terasic's `de25-nano-v2.12.0` (`580dcb5c4e10`). Its BL31
     answers the mainline kernel's service layer wrongly: a poll of a request the SDM has not
@@ -50,6 +50,10 @@ its own toolchain name and the SPL came out a different size.
     search for a free command descriptor never wraps around, so once a scan finds the last
     two slots busy every later SDM request fails until a reboot. Still in Altera's and
     upstream TF-A.
+  - `tf-a-tsn-global.patch`, added here: BL31 lets Linux and U-Boot reach the System
+    Manager's registers only from a list, and on Agilex 5 the list leaves out TSN_GLOBAL
+    (0x40), whose `ptp_clk_sel` bit chooses the PTP reference clock from the FPGA for the
+    EMACs. The patch adds it to the list.
 - U-Boot: `https://github.com/terasic/u-boot-socfpga`, branch `de25-nano-v2025.01`, commit
   `d0f8813fd6bf`. It is U-Boot 2025.01 with Altera's and Terasic's additions.
 - Added here: `de25-nano.fragment`, merged into Terasic's `socfpga_agilex5_de25_nano_defconfig`. Its

@@ -1,0 +1,16 @@
+Let the non-secure world reach the System Manager's TSN_GLOBAL register (0x40) on Agilex 5.
+Its ptp_clk_sel bit chooses the EMACs' PTP reference clock: the clock manager's, or the
+FPGA's (emac_ptp_ref_clk). Linux and U-Boot reach the System Manager only through BL31's
+register service, and that allows TSN_0..2 (0x44-0x4c) but not 0x40, so nothing outside
+EL3 could choose the clock from the FPGA.
+
+--- a/plat/intel/soc/common/socfpga_sip_svc.c
++++ b/plat/intel/soc/common/socfpga_sip_svc.c
+@@ -457,6 +457,7 @@
+ 	case(SOCFPGA_MEMCTRL(DERRADDRA)):	/* DERRADDRA */
+ 
+ 	case(SOCFPGA_ECC_QSPI(INITSTAT)):	/* ECC_QSPI_INITSTAT */
++	case(SOCFPGA_SYSMGR(TSN_GLOBAL)):	/* TSN_GLOBAL: ptp_clk_sel */
+ 	case(SOCFPGA_SYSMGR(EMAC_0)):	/* EMAC0 */
+ 	case(SOCFPGA_SYSMGR(EMAC_1)):	/* EMAC1 */
+ 	case(SOCFPGA_SYSMGR(EMAC_2)):	/* EMAC2 */
