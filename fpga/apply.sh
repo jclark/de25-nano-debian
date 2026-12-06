@@ -16,7 +16,8 @@
 #
 # What it does, in order:
 #   1. Platform Designer, by script (tcl/): the SoC-to-FPGA connections, passed up the
-#      three levels of the design; then the pixel clock and the memory port for HDMI.
+#      three levels of the design; the system PLL's reference clock; then the pixel clock and
+#      the memory port for HDMI.
 #   2. Copies the added files in: the video block, its constraints, its test bench, the timing
 #      report scripts, and the base's files for the three hooks (ext/).
 #   3. Patches the three files of Altera's that are edited by hand: the top level, the pin and
@@ -51,8 +52,16 @@ cd "$design"
 qs() {   # qs SYSTEM.qsys SCRIPT [ARGS...]
     sys=$1; script=$2; shift 2
     echo "== $sys: $script $*"
+    # qsys-script exits with 0 even when the script fails: only its messages say so.
+    qslog=$(mktemp)
+    rc=0
     qsys-script --quartus-project=top.qpf --system-file="$sys" \
-        --search-path='custom_ip/**/*,$' --script="$script" "$@"
+        --search-path='custom_ip/**/*,$' --script="$script" "$@" > "$qslog" 2>&1 || rc=$?
+    cat "$qslog"
+    if [ $rc -ne 0 ] || grep -q ' Error: ' "$qslog"; then
+        rm -f "$qslog"; fail "${script##*/} failed on $sys (above)"
+    fi
+    rm -f "$qslog"
 }
 
 # 1. Platform Designer.
@@ -63,6 +72,8 @@ qs hps_subsys.qsys   "$here/tcl/hps_connections.tcl"
 qs hps_subsys.qsys   "$here/tcl/export_connections.tcl" u_agilex_hps
 qs shell_subsys.qsys "$here/tcl/export_connections.tcl" u_hps_subsys
 qs baseline_top.qsys "$here/tcl/export_connections.tcl" u_shell_subsys
+# The system PLL: its reference is 50 MHz on this board, not the 100 MHz Altera set.
+qs ip/shell_subsys/sys_pll.ip "$here/tcl/sys_pll.tcl"
 # HDMI: a 148.5 MHz pixel clock, and a port on system RAM for the video block.
 qs baseline_top.qsys "$here/tcl/hdmi_base.tcl"
 qs baseline_top.qsys "$here/tcl/hdmi_f2s.tcl"

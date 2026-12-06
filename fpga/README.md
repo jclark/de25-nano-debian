@@ -99,6 +99,7 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `tcl/hps_connections.tcl` | Routes SoC peripherals to the FPGA: EMAC0's PTP signals, UART0, I2C0, I2C_EMAC0 and SPI master 0 (JP1), I2C_EMAC1 and SPI master 1 (JP2), and EMAC1, which makes the SoC offer the timestamp hubs' counter input. These are the SoC settings. |
 | `tcl/export_connections.tcl` | Passes those connections up the three levels of the design |
 | `tcl/hps_settings.tcl`, `hps-settings.txt`, `BOOT_NAME` | The SoC settings as Platform Designer reports them, the record of them, and their name (`base`): see "The SoC settings" below |
+| `tcl/sys_pll.tcl` | Sets the system PLL's reference to the 50 MHz the board gives it (Altera's port of the design left it at 100 MHz, so the "100 MHz" system clock ran at 50 MHz) |
 | `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and a port on system RAM (the SoC's FPGA-to-SDRAM bridge) for the video block |
 | `tcl/hdmi_f2s.tcl` | Puts Altera's adapter in front of that memory port; without its marker the SoC refuses the reads |
 | `top-level.patch` | The changes to the three files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints |
@@ -173,19 +174,25 @@ places, and a derived design's files take the place of the base's.
   `emac_ptp_ref_clk`, the PTP reference clock input from the FPGA (the base gives it the
   system clock).
 - **Clocking the Ethernet PHC from the FPGA.** The SoC settings offer the MACs a PTP
-  reference clock from the FPGA (`FPGA_EMAC_PTP_clk_en`, since HPS image 0.3), but a MAC
-  counts it only when its device tree node has `altr,f2h_ptp_ref_clk`: Linux's
-  `dwmac-socfpga` driver sets the select bit in the system manager then, and clears it
-  otherwise (ptp0 is RGMII, which does not force it). So a derived design that wants ptp0 on
-  its own clock drives `emac_ptp_ref_clk` with it and adds the property to `&gmac0` in its
-  overlay; the base core does neither. The clock's rate: the SoC settings record ptp0's
-  internal clock as 400 MHz (`Periph_emac_ptp_freq_override`), and the kernel takes the rate
-  of `ptp_ref` from the clock manager, so a 400 MHz clock from the FPGA needs no rate change
-  (not checked on a running board). If the clock stops while Linux runs, ptp0 stops with it.
+  reference clock from the FPGA (`FPGA_EMAC_PTP_clk_en`, since HPS image 0.3). One bit
+  chooses between it and the clock manager's for all three MACs: `ptp_clk_sel` in the system
+  manager's TSN_GLOBAL register, clear after a cold reset. Linux's `dwmac-socfpga` sets it
+  when a MAC's device tree node has `altr,f2h_ptp_ref_clk`, and nothing clears it until the
+  next cold reset. That needs the kernel's fix (`de25-nano-mainline/v7.4` since
+  `b29f229c8b04`) and `de25-nano-u-boot` 0.6 or later, whose TF-A lets Linux write the
+  register. So a derived design that wants ptp0 on its own clock drives `emac_ptp_ref_clk`
+  with it and adds the property to `&gmac0` in its overlay; the base core does neither. The
+  clock's rate: the SoC settings record ptp0's internal clock as 400 MHz
+  (`Periph_emac_ptp_freq_override`), and the kernel takes the rate of `ptp_ref` from the
+  clock manager, so a 400 MHz clock from the FPGA needs no rate change: with the system clock
+  on the input instead, ptp0 counted at the ratio of the two rates. If the clock stops while
+  Linux runs, ptp0 stops with it.
   Header pins 1 and 3 of each header are the only ones that can feed a fabric PLL
   (`PLLREFCLK1` of their banks).
 - It may use the top level's ports, and `sys_clk_100` and `sys_clk_100_reset_n`, the
-  100 MHz system clock and its reset.
+  100 MHz system clock and its reset. Up to release 0.3 of the base this clock ran at 50 MHz
+  (`tcl/sys_pll.tcl` says why), so a derived design built on such a base and timed by this
+  clock, a soft UART's clock frequency in its overlay say, is off by a factor of two there.
 
 What a derived design must not do: change the SoC settings (`apply.sh` fails if it does),
 use a pin the base uses, or edit a file of the base's. If it needs something the hooks do

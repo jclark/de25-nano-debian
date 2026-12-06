@@ -27,7 +27,8 @@
 #
 # The design is Altera's reference design at the tag in fpga/ALTERA_TAG with this
 # repository's changes applied by fpga/apply.sh, and then the derived design's. It is fetched
-# and prepared once in WORK. To start again from clean, delete that directory.
+# and prepared once in WORK; if the sources it was prepared from have changed since, the script
+# stops. To start again from clean, delete that directory.
 set -eu
 top=$(cd "$(dirname "$0")/.." && pwd)
 q=$top/fpga/q
@@ -62,6 +63,30 @@ DESIGN_REF=${DESIGN_REF:-$(cat "$top/fpga/ALTERA_TAG")}
 src=$work/agilex5-ed-hps-baseline
 design=$src/terasic-de25-nano-devkit/baseline-a55
 
+# A checksum of the sources a prepared design is made from: the base's files that apply.sh
+# uses, and those it takes from the derived design (fpga/README.md, "Building on this design").
+sources_sum() {
+    {
+        (cd "$top/fpga" && find apply.sh ALTERA_TAG QUARTUS_VERSION hps-settings.txt \
+            top-level.patch tcl src constraints sim reports ext -type f ! -name README.md \
+            -exec sha256sum {} + | sed 's/  /  base:/')
+        if [ -n "$core" ]; then
+            (cd "$core" && {
+                for f in core.conf platform-designer.txt assignments.qsf ext/ports.svh \
+                    ext/connections.svh ext/logic.svh constraints/*.sdc; do
+                    if [ -f "$f" ]; then echo "$f"; fi
+                done
+                if [ -d src ]; then find src -type f; fi
+                if [ -f platform-designer.txt ]; then
+                    awk '$1 !~ /^#/ && NF >= 2 { print $2 }' platform-designer.txt
+                fi
+            } | LC_ALL=C sort -u | while read -r f; do
+                if [ -f "$f" ]; then sha256sum "$f" | sed 's/  /  core:/'; fi
+            done)
+        fi
+    } | LC_ALL=C sort -k2 | sha256sum | cut -d' ' -f1
+}
+
 # 1. The design's source: Altera's, with the changes applied.
 [ -d "$src/.git" ] || git clone --depth 1 -b "$DESIGN_REF" "$DESIGN_REPO" "$src"
 [ -f "$design/top.qpf" ] || fail "no design in $design"
@@ -69,6 +94,7 @@ if [ ! -e "$design/src/hdmi_scanout.sv" ]; then
     [ -z "$applied" ] || fail "$DESIGN_REPO at $DESIGN_REF does not hold the applied design"
     # shellcheck disable=SC2086
     (cd "$design" && "$q" "$top/fpga/apply.sh" . $core)
+    sources_sum > "$design/sources.sha256"
 fi
 # apply.sh ends by checking the SoC settings, and only then leaves apply-complete.txt. A
 # design it gave up on part-way, or one from a repository of applied designs made for other
@@ -79,11 +105,19 @@ cmp -s "$design/hps-settings.txt" "$top/fpga/hps-settings.txt" ||
     fail "the SoC settings of $design are not those of fpga/hps-settings.txt: delete $work"
 have=base; [ ! -f "$design/core-name.txt" ] || have=$(cat "$design/core-name.txt")
 [ "$have" = "$name" ] || fail "$design holds the design $have, not $name: delete $work"
+# Altera's make does not notice changed sources: it would turn the old compile into a new
+# core image. So a design prepared from other sources than these is not compiled.
+if [ -z "$applied" ]; then
+    [ -f "$design/sources.sha256" ] ||
+        fail "$design was prepared before its sources were recorded: delete $work"
+    [ "$(cat "$design/sources.sha256")" = "$(sources_sum)" ] ||
+        fail "the sources have changed since $design was prepared: delete $work"
+fi
 
 # 2. Compile. Altera's Makefile generates the Platform Designer output, builds the firmware of
 # the design's self-test processor, and runs synthesis, fitter, timing analysis and assembler.
-# It stops with an error if timing is not met. It does not notice later source changes: after
-# changing sources, start again from clean (see above).
+# It stops with an error if timing is not met. It does not notice later source changes; the
+# check above does.
 (cd "$design" && "$q" make build)
 sof=$design/output_files/baseline_a55.sof
 [ -f "$sof" ] || fail "the compile did not produce $sof"

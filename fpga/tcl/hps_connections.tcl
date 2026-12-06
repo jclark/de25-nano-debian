@@ -27,12 +27,13 @@ set_component_parameter_value SPIM1_Mode Single_slave_selects
 set_component_parameter_value EMAC1_PinMuxing FPGA
 set_component_parameter_value EMAC1_Mode RGMII_with_MDIO
 # The PTP reference clock input from the FPGA, one input for all the EMACs, offered only
-# because an EMAC is routed to the FPGA. It only makes the input available: each MAC still
-# counts its internal PTP clock unless Linux selects the FPGA's (dwmac-socfpga sets the
-# select bit in the system manager when the MAC's device tree node has altr,f2h_ptp_ref_clk;
-# EMAC0 is RGMII, which does not force it). The base core gives the input the system clock
-# and its overlay does not set the property, so EMAC0's PHC stays as it was; a derived
-# design can clock the PHC from the FPGA, from a 10 MHz reference on a header pin, say.
+# because an EMAC is routed to the FPGA. It only makes the input available: the MACs count
+# their internal PTP clock until Linux sets ptp_clk_sel in the system manager's TSN_GLOBAL
+# register, one bit for all of them (dwmac-socfpga does, when a MAC's device tree node has
+# altr,f2h_ptp_ref_clk; it needs BL31 from de25-nano-u-boot 0.6 on). The base core gives
+# the input the system clock and its overlay does not set the property, so EMAC0's PHC stays
+# as it was; a derived design can clock the PHC from the FPGA, from a 10 MHz reference on a
+# header pin, say.
 set_component_parameter_value FPGA_EMAC_PTP_clk_en true
 save_component
 reload_component_footprint u_agilex_hps
