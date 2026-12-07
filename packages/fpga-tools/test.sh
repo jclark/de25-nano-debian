@@ -309,11 +309,11 @@ expect "is missing" "status: the overlay missing" -- fpga status
 fpga set eth0-clock jp1-3 >/dev/null
 rm "$r"
 printf 'eth0 1: PTP reference clock is from the FPGA, but altr,f2h_ptp_ref_clk is not set\n' > "$t/kernel.log"
-expect "Only a power cycle clears the select" "status: the clock select left from an earlier boot" -- fpga status
+expect "A cold reset clears the select" "status: the clock select left from an earlier boot" -- fpga status
 : > "$gm/altr,f2h_ptp_ref_clk"
-out=$(fpga status 2>&1); ! echo "$out" | grep -q "Only a power cycle" || bad "status warns although Linux was told"
+out=$(fpga status 2>&1); ! echo "$out" | grep -q "A cold reset clears" || bad "status warns although Linux was told"
 ok "and no warning when Linux was told to use the FPGA's clock"
-expect "a reboot does not change that" "set eth0-clock internal while on the FPGA's clock" -- fpga set eth0-clock internal
+expect "eth0 uses its own PTP clock" "set eth0-clock internal while on the FPGA's clock" -- fpga set eth0-clock internal
 [ ! -e "$fat/eth0-clock.txt" ] && [ ! -e "$ov" ] || bad "set internal left eth0-clock.txt or the overlay"
 ok "and removes eth0-clock.txt and the overlay"
 rm -f "$gm/altr,f2h_ptp_ref_clk" "$t/kernel.log"

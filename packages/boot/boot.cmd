@@ -335,7 +335,7 @@ if test -e mmc 0:1 eth0-clock.txt; then
             fi
             if test "${eth0_clock_state_name}" != in-use; then
                 echo "*** eth0 clock: the core gave eth0 no clock (${eth0_clock_state_name}), but Linux is told to take it from the FPGA ***"
-                echo "*** Run: sudo de25-fpga set eth0-clock internal, then power cycle the board ***"
+                echo "*** Run: sudo de25-fpga set eth0-clock internal, then reboot ***"
             fi
             setenv eth0_clock_result "${eth0_clock_state_name} ${eth0_clock_source} ${eth0_clock_pin} ${eth0_clock_pin_result} 0x${eth0_clock_count}"
         fi

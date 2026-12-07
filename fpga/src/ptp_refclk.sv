@@ -25,8 +25,9 @@
 //     lock drops after that, LOST is set and stays set until the next reset; nothing else
 //     changes (the MAC keeps the PLL's clock, whatever it does).
 // The reference mux changes only while the PLL has been held in reset for 2^WAIT_LOG2 clocks:
-// the glitch of the change never reaches a running PLL. It changes at most twice after a reset
-// (to the pin, then to the board's clock) and keeps its value through a reset.
+// the glitch of the change never reaches a running PLL. It starts on the board's clock, changes
+// at most twice after a reset (to a pin, then back to the board's clock) and keeps its value
+// through a reset.
 //
 // Registers (byte offsets; 32 bits; reads have one clock of latency; no wait states):
 //  0x00 ID      read: ID_VALUE
@@ -40,6 +41,11 @@
 //                     dropped while in use); bit 18 emac_clk is the PLL's output
 //  0x0C COUNT   read: the pin's edges in the last gate counted (0 before one)
 //  0x10 EXPECT  read: EXPECT, the count of a 10 MHz input
+//  0x14 LOCKS   read: in the last attempt (since the PLL's reset was last released, frozen when
+//               it is held again): bits 15:0 the synchronised lock's rises, 31:16 its falls
+//  0x18 RUN     read: in the last attempt, the longest the lock stayed high, in clocks
+//  0x1C FIRST   read: in the last attempt, the clocks from the release to the first lock
+// (each saturates). LOCKS, RUN and FIRST are for diagnosis only: nothing depends on them.
 // Other offsets read 0.
 module ptp_refclk #(
     parameter int GATE         = 1_000_000,  // clocks a gate: 10 ms of 100 MHz
@@ -114,7 +120,10 @@ module ptp_refclk #(
     /* verilator lint_on UNUSEDPARAM */
     logic [2:0]    sel = '0;                             // what was asked for, 0 for nothing
     logic [2:0]    want = '0;                            // the reference being tried
-    logic [2:0]    mux = '0;                             // the PLL's reference: no reset
+    // The PLL's reference: no reset. From configuration on it is the board's clock, so that the
+    // PLL, held in reset, has a running reference from the start: on derby a PLL whose
+    // reference was a constant until U-Boot asked never locked (7 December 2026).
+    logic [2:0]    mux = BOARD;
     logic [1:0]    pin_res = PIN_NONE;
     logic          use_pll = 1'b0;
     logic          lost = 1'b0;
@@ -123,6 +132,25 @@ module ptp_refclk #(
     logic [TW-1:0] t = '0;                               // the waits, the settle and the timeout
     logic [TW-1:0] to = '0;                              // since the release
     initial pll_rst = 1'b1;
+
+    // Diagnosis: the lock in the last attempt.
+    logic [15:0] d_rise = '0, d_fall = '0;
+    logic [23:0] d_run = '0, d_best = '0, d_first = '0;
+    logic        d_seen = 1'b0, lk_was = 1'b0;
+    always_ff @(posedge clk) begin
+        lk_was <= lk[1];
+        if (st == S_MUX) begin                           // about to release: start afresh
+            d_rise <= '0; d_fall <= '0; d_run <= '0; d_best <= '0; d_first <= '0;
+            d_seen <= 1'b0;
+        end else if (!pll_rst) begin
+            if (lk[1] && !lk_was && !(&d_rise)) d_rise <= d_rise + 1'b1;
+            if (!lk[1] && lk_was && !(&d_fall)) d_fall <= d_fall + 1'b1;
+            d_run <= lk[1] ? (&d_run ? d_run : d_run + 1'b1) : '0;
+            if (d_run > d_best) d_best <= d_run;
+            if (lk[1]) d_seen <= 1'b1;
+            else if (!d_seen && !(&d_first)) d_first <= d_first + 1'b1;
+        end
+    end
 
     function automatic logic pick(input logic [2:0] s, input logic [3:0] p, input logic b);
         pick = 1'b0;
@@ -217,7 +245,9 @@ module ptp_refclk #(
         3'd2:    rdata = {13'd0, use_pll, lost, lk[1], 6'd0, pin_res, 1'b0, source, 1'b0, state_code};
         3'd3:    rdata = 32'(count);
         3'd4:    rdata = 32'(EXPECT);
-        default: rdata = '0;
+        3'd5:    rdata = {d_fall, d_rise};
+        3'd6:    rdata = 32'(d_best);
+        3'd7:    rdata = 32'(d_first);
     endcase
     assign avs_waitrequest = 1'b0;
     initial begin avs_readdata = '0; avs_readdatavalid = 1'b0; end

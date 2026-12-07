@@ -197,7 +197,8 @@ The SoC settings offer the MACs a PTP reference clock from the FPGA (`FPGA_EMAC_
 since HPS image 0.3). One bit chooses between it and the clock manager's for all three MACs:
 `ptp_clk_sel` in the system manager's TSN_GLOBAL register, clear after a cold reset. Linux's
 `dwmac-socfpga` sets it when a MAC's device tree node has `altr,f2h_ptp_ref_clk`, and nothing
-clears it until the next cold reset. That needs the kernel's fix (`de25-nano-mainline/v7.4`
+clears it until the next cold reset of the SoC, which an ordinary reboot is on this board
+(U-Boot's SPL says `Reset state: Cold`). That needs the kernel's fix (`de25-nano-mainline/v7.4`
 since `b29f229c8b04`) and `de25-nano-u-boot` 0.6 or later, whose TF-A lets Linux write the
 register. The rate: the SoC settings record the MACs' internal PTP clock as 400 MHz
 (`Periph_emac_ptp_freq_override`) and the kernel takes the rate of `ptp_ref` from the clock
@@ -215,7 +216,9 @@ The base core drives that input itself (`emac_ptp_ref_clk` in the top level) fro
 `src/ptp_refclk.sv`, on the system clock:
 
 - Out of reset it gives the input the system clock, as the base always has, and holds its
-  PLL in reset; no MAC counts it unless `ptp_clk_sel` is set.
+  PLL in reset; no MAC counts it unless `ptp_clk_sel` is set. The PLL's reference mux is on the
+  board clock from configuration on, so the PLL has a running reference while it waits: on
+  derby, a PLL whose reference was a constant until U-Boot asked never locked.
 - The boot script, when `eth0-clock.txt` is there, writes SEL once after loading the core: a
   pin, or 5 for the board clock (the system clock divided by 10). For a pin, the controller
   first counts its edges over two 10 ms gates (each must be within 0.25% of 10 MHz). Then,
@@ -247,6 +250,9 @@ beside Altera's own peripherals); 32 bits, reads only, except SEL:
 | 0x08 | STATUS | Bits 2:0 STATE: 0 OFF (nothing asked), 1 CHECKING, 2 IN_USE, 3 FAILED. Bits 6:4 SOURCE: the reference in use (1 to 5, as SEL), 0 if none. Bits 9:8 PIN: what became of a pin asked for: 0 nothing yet, 1 in use, 2 NO_SIGNAL (a count outside the window), 3 NO_LOCK. Bit 16: the PLL is locked now. Bit 17 LOST: the lock has dropped since IN_USE (kept until reset; the input stays on the PLL). Bit 18: the input is the PLL's output. |
 | 0x0C | COUNT | The pin's edges in the last 10 ms gate counted (100,000 at 10 MHz) |
 | 0x10 | EXPECT | 100,000 |
+| 0x14 | LOCKS | For diagnosis, the last attempt (since the PLL's reset was last released, frozen when it is held again): bits 15:0 how often the lock rose, 31:16 how often it fell |
+| 0x18 | RUN | For diagnosis, the last attempt: the longest the lock stayed high, in system clocks (saturates at 0xffffff) |
+| 0x1C | FIRST | For diagnosis, the last attempt: system clocks from the release to the first lock (about 0x2c00, 114 µs, on derby) |
 
 The bridges between the SoC and these registers carry no error responses, so reading
 0x20010100 with a core that does not have them (one built on an earlier base) does no harm:

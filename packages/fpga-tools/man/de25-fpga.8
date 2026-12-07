@@ -236,14 +236,17 @@ and
 shows it.
 If the reference fails after the boot, eth0's clock stops with it.
 .PP
-Going back to eth0's own clock, by
+Going back is
 .B set eth0-clock internal
-or by selecting a core that does not make the clock, needs the power cycled, not a reboot:
-the SoC's clock select (the System Manager's
-.BR ptp_clk_sel )
-is set for all its MACs together and only a cold reset clears it.
-After a reboot the select still chooses the FPGA's clock while Linux expects eth0's own,
-and the PHC runs at the wrong rate;
+and a reboot.
+The SoC's clock select (the System Manager's
+.BR ptp_clk_sel ),
+set by Linux for all its MACs together, is cleared by a cold reset of the SoC, and an
+ordinary reboot is one on this board.
+Only after a warm reset (one asked for with the kernel's
+.BR reboot=warm ,
+say) does the select still choose the FPGA's clock while Linux expects eth0's own, and the
+PHC run at the wrong rate;
 .B status
 says so (run as root: it reads the kernel's warning).
 .SH WITHOUT A CORE

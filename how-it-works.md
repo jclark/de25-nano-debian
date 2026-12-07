@@ -266,14 +266,18 @@ PTP clock stops with it; the core records that its PLL lost its lock (bit 17 of 
 register, [fpga/README.md](fpga/README.md)), and nothing changes back until the next boot.
 Without a core loaded the overlay is not applied, and eth0 uses its own clock.
 
-Going back needs a power cycle. One bit in the SoC, `ptp_clk_sel`, chooses the FPGA's clock
-for all its Ethernet MACs at once; Linux sets it, and only a cold reset clears it. After a
-reboot without the setting, or into a core that does not make the clock, the bit still
-chooses the FPGA's clock while Linux takes eth0's own clock for granted, and the PHC runs at
-the wrong rate (a quarter of it with the base core, which then gives the 100 MHz system
-clock). `sudo de25-fpga status` says so, from the kernel's warning `PTP reference clock is
-from the FPGA, but altr,f2h_ptp_ref_clk is not set`. To go back: `sudo de25-fpga set
-eth0-clock internal`, then `sudo systemctl halt`, unplug the power and plug it in again.
+To go back: `sudo de25-fpga set eth0-clock internal`, and reboot. One bit in the SoC,
+`ptp_clk_sel`, chooses the FPGA's clock for all its Ethernet MACs at once; Linux sets it, and a
+cold reset of the SoC clears it. An ordinary reboot is one on this board (U-Boot's first stage
+says `Reset state: Cold`), as is a power cycle. Only after a warm reset (asked for with the
+kernel's `reboot=warm`, say) would the bit still choose the FPGA's clock while Linux takes
+eth0's own clock for granted, and the PHC run at the wrong rate (a quarter of it with the base
+core, which then gives the 100 MHz system clock); `sudo de25-fpga status` says so, from the
+kernel's warning `PTP reference clock is from the FPGA, but altr,f2h_ptp_ref_clk is not set`.
+
+On derby (7 December 2026) the board clock and eth0's own clock ran at the same rate to better
+than 0.1 ppm: both seem to come from one oscillator on the board. So `board` is not a
+different clock from `internal` there, only the path a 10 MHz pin falls back to.
 
 ### HDMI
 

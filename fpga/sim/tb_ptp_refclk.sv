@@ -34,6 +34,8 @@ endmodule
 // period or 200 ns without an edge, never locked in reset; refuse: never locks; chatter: the
 // lock goes up and down every 2 us; drop_once: one drop of 1 us, 2 us after the first lock.
 // Its output runs at 400 MHz only while locked (the pessimistic case).
+// Unlike the real PLL it locks whatever its reference did before: on derby a PLL whose reference
+// was a constant from configuration until it was released never locked (src/ptp_refclk.sv).
 module pll_model (input logic refin, input logic rst, input logic refuse, input logic chatter,
                   input logic drop_once, output logic locked, output logic clk_out);
     time tr = 0, rel = 0, first_lock = 0;
@@ -130,7 +132,7 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
     // Monitor: the reference mux changes only after 16 clocks of reset; release only 16 clocks
     // after the mux changed.
     int rst_clocks = 0, mux_clocks = 0;
-    logic [2:0] mux_was = 0;
+    logic [2:0] mux_was = 3'd5;                    // the mux starts on the board's clock
     logic rst_was = 1;
     always @(posedge clk) begin
         if (dut.mux != mux_was) begin
@@ -179,6 +181,10 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
                 expect_status(st, 3'd2, 3'd2, 2'd1, "a good 10 MHz on JP1 pin 3");
                 if (!st[16] || st[17]) fail($sformatf("STATUS %h: wanted locked, not lost", st));
                 rd(5'h0c, d); if (d < 99_750 || d > 100_250) fail($sformatf("COUNT %0d", d));
+                rd(5'h14, d); if (d[15:0] == 0) fail($sformatf("LOCKS %h: no rise", d));
+                if (N == 8 && d[31:16] == 0) fail($sformatf("LOCKS %h: no fall", d));
+                rd(5'h18, d); if (d < (1 << 17)) fail($sformatf("RUN %0d, shorter than the settle", d));
+                rd(5'h1c, d); if (d == 0 || d > 100_000) fail($sformatf("FIRST %0d", d));
                 expect_rate(400, "IN_USE");
                 wr(5'h04, 4);
                 rd(5'h04, d); if (d != 2) fail($sformatf("a second write changed SEL to %0d", d));
@@ -249,6 +255,8 @@ module scenario #(parameter int N = 0) (input logic clk, output int errors, outp
                     expect_rate(400, "the board's clock");
                 end else begin
                     expect_status(st, 3'd3, 3'd0, 2'd0, "the board's clock does not lock");
+                    rd(5'h14, d); if (d != 0) fail($sformatf("LOCKS %h with no lock", d));
+                    rd(5'h1c, d); if (d < (1 << 21)) fail($sformatf("FIRST %0d: wanted the whole timeout", d));
                     if (!pll_rst) fail("the PLL is not back in reset");
                     expect_rate(100, "FAILED");
                 end

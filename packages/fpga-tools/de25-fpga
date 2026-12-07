@@ -399,13 +399,14 @@ eth0_status() {
     esac
     case $state in
     failed|no-answer|no-block)
-        echo "  (eth0's PTP clock is not counting a proper clock: run de25-fpga set eth0-clock internal, then power cycle)" ;;
+        echo "  (eth0's PTP clock is not counting a proper clock: run de25-fpga set eth0-clock internal, then reboot)" ;;
     *) ;;
     esac
-    # The System Manager's ptp_clk_sel, one bit for all the MACs, is cleared only by a cold
-    # reset: after a warm reboot from a boot that used the FPGA's clock, eth0 counts the
-    # FPGA's clock input although nothing asked for it, at the wrong rate. dwmac-socfpga says
-    # so when it starts.
+    # The System Manager's ptp_clk_sel, one bit for all the MACs, is cleared by a cold reset of
+    # the SoC, which an ordinary reboot is on this board. After a warm reset (one Linux was
+    # told to make with reboot=warm, say) from a boot that used the FPGA's clock, eth0 counts
+    # the FPGA's clock input although nothing asked for it, at the wrong rate. dwmac-socfpga
+    # says so when it starts.
     log=$(kernel_log)
     if [ -z "$log" ]; then
         echo "  (run status with sudo to see whether eth0's clock select is left from an earlier boot)"
@@ -414,9 +415,9 @@ eth0_status() {
 
 eth0's PTP clock is on the FPGA's clock input, left selected by an earlier
 boot, but nothing asked for it at this boot: eth0's PTP clock (its PHC) runs
-at the wrong rate. Only a power cycle clears the select: shut the board down
-    sudo systemctl halt
-then unplug the power and plug it in again. Do not just reboot.
+at the wrong rate. A cold reset clears the select: an ordinary reboot
+    sudo reboot
+(not a warm one), or a power cycle.
 EOF
     fi
 }
@@ -708,14 +709,6 @@ set)
         sync
         menu_update
         echo "From the next boot on, eth0 uses its own PTP clock."
-        if eth0_on_fpga; then
-            cat <<EOF
-It is on the FPGA's clock now, and a reboot does not change that: the
-clock select is cleared only when the power is cycled. Shut the board down
-    sudo systemctl halt
-then unplug the power and plug it in again.
-EOF
-        fi
     else
         [ -f "$eth0_dtbo_lib" ] || fail "no $eth0_dtbo_lib: reinstall de25-nano-fpga-tools"
         mkdir -p "$dtbo"
