@@ -27,7 +27,7 @@ LINUX_BRANCH=${LINUX_BRANCH:-de25-nano-mainline/v7.4}
 # same commit of its source but something else has changed (de25-nano.fragment, this script,
 # the Dockerfile): the package then keeps its name, and only a higher version makes boards
 # upgrade to it. packages/check-versions.sh checks that at a release.
-KERNEL_REVISION=1
+KERNEL_REVISION=2
 
 # --head: print the commit the branch is at, or nothing if there is no answer. The Makefile
 # uses it to tell whether the kernel has to be built again.
