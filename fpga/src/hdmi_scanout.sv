@@ -17,7 +17,18 @@
 // The FIFO holds 2**AW words of 8 pixels: by default 4096 words, about 17 lines or 220
 // microseconds of video, so that delays on the memory port (the CPU uses the same memory)
 // do not empty it. With 128 words (7 microseconds) the display flickered or went black below
-// some line whenever Linux was busy writing to memory.
+// some line whenever Linux was busy writing to memory. The reader asks for a burst only when
+// the words in the FIFO, those on their way and the burst leave two words free, so at most
+// 2**AW - 2 words are ever held or on their way.
+//
+// Resets: a reset of the memory side drops the count of reads on their way, so the
+// interconnect to memory must be reset with it (it is: the same system reset), and words asked
+// for before the reset must never arrive. If they did, the count would stay wrong, the
+// end-of-frame handshake would wait for ever, and the output would stay black until the FPGA
+// was loaded again. A reset of either side in mid-frame (the memory reset, or the pixel PLL
+// losing lock) never shows wrong pixels: at worst the rest of that frame is black, and the next
+// frame's handshake starts afresh. (Formal checks of a small version on two free-running
+// clocks, December 2026; not kept in the repository.)
 //
 // No registers: the output is whatever is in memory at FB_BASE.
 
