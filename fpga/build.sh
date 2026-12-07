@@ -121,6 +121,19 @@ fi
 (cd "$design" && "$q" make build)
 sof=$design/output_files/baseline_a55.sof
 [ -f "$sof" ] || fail "the compile did not produce $sof"
+# The base's PLLs must be where its assignments put them, the sites tested on a board: a PLL fed
+# from the fabric has been seen not to lock at another site, without a word from Quartus
+# (fpga/README.md, "eth0's PTP clock from the FPGA"). A derived design's assignments can
+# override the base's, so look at what the fit did.
+for pll in "u_shell_subsys|u_clks_and_rsts|clks_and_rsts|u_sys_pll|iopll_0 IOPLL_X106_Y53_N346" \
+           "hdmi_pll|altera_iopll_inst IOPLL_X121_Y6_N846" \
+           "ptp_ref_pll|altera_iopll_inst IOPLL_X121_Y31_N846"; do
+    inst=${pll% *}; site=${pll##* }
+    at=$(awk -v n="; u_baseline_top|$inst|tennm_ph2_iopll" 'index($0, n) == 1 { f = 1 }
+             f && /-- IOPLL Location/ { print $(NF-1); exit }' "$design/output_files/baseline_a55.fit.plan.rpt")
+    [ "$at" = "$site" ] || fail "the PLL $inst was placed at ${at:-an unknown site}, not $site (see fpga/README.md)"
+done
+echo "fpga/build.sh: the PLLs are at their sites"
 
 # 3. Overlay: independent of the compile. The base's, which reads the video block's source,
 # then the derived design's fragments, then the names of the core and of the HPS image it

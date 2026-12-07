@@ -162,6 +162,7 @@ The derived design's directory holds:
 | `ext/connections.svh` | Optional. Connections to what its Platform Designer scripts export from the SoC system. |
 | `src/` | Optional. Source files, copied into the design's `src/`. |
 | `constraints/*.sdc` | Optional. Timing constraint files, copied into the design's directory. |
+| `constraints/*_in.sdc` | Optional. Constraints that must be read before those of the design's own IPs, such as a clock on the reference input of a PLL fed from the fabric (the base's `constraints/ptp_refclk_in.sdc` is one): listed in the project by `apply.sh`, before the IP files its Platform Designer scripts add, so not to be named in `assignments.qsf`. Since base 0.6 (`de25-nano-core-base` 0.6). |
 | `assignments.qsf` | Optional. Added to the project's settings after the base's: its pins, its source files (`SYSTEMVERILOG_FILE src/...`), its constraint files (`SDC_FILE ...`). |
 | `overlay/*.dtso` | Optional. Device tree source added to the base's overlay. |
 
@@ -233,6 +234,23 @@ The base core drives that input itself (`emac_ptp_ref_clk` in the top level) fro
   `/boot/firmware/eth0-clock-result.txt`, rewritten only when it changes, where
   `de25-fpga status` reads it. Without `eth0-clock.txt` it writes nothing to the core and
   removes that file.
+
+The PLL is placed by an assignment at IOPLL_X121_Y31_N846, as are the base's two others at the
+sites they have been tested at (the system PLL at IOPLL_X106_Y53_N346, the pixel clock PLL at
+IOPLL_X121_Y6_N846), and `build.sh` fails if the fit put any of them anywhere else: a derived
+design keeps them, and cannot use those PLLs for something else. A PLL fed from the fabric does
+not lock at every site, and Quartus does not say so: the timing core's fit once put this one at
+IOPLL_X106_Y2_N346, the same type of PLL (HVIO fabric-feeding) with the same settings, and there
+it never locked, on a 10 MHz pin or on the board clock, held in reset until asked or released
+from the start; pinned at X121_Y31 the same core locked every time (derby, 7 December 2026).
+The routes Quartus reports explain it. A clock from the fabric enters the periphery only at
+the die's left and right edges (the REDMUX entries are at X0 and X121). At X121_Y31 the
+reference enters beside its own PLL's block; at X106_Y2, one of the middle blocks (banks 6A/6B,
+JP2's pins), it is carried along the edge block's wiring into the middle block, and a PLL fed
+that way never locks, though data travels that way well enough. Every PLL seen to work is
+either fed from the fabric in an edge block (X121_Y31, X121_Y6, X1_Y3) or fed by a dedicated pin
+of its own block (the system PLL at X106_Y53, a middle block). So a PLL fed from the fabric
+belongs in an edge block; Quartus 26.3 accepts one in a middle block without a word.
 
 Pin 3 of each header has no route to any PLL, and JP1 pin 1's only one is the system PLL's,
 so the reference reaches the PLL through a mux in the fabric. The mux may glitch when it

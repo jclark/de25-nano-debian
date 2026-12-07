@@ -314,7 +314,7 @@
  endmodule
 --- a/baseline_a55.qsf
 +++ b/baseline_a55.qsf
-@@ -304,10 +304,158 @@
+@@ -304,10 +304,169 @@
  set_global_assignment -name BOARD default
  set_global_assignment -name PWRMGT_VOLTAGE_OUTPUT_FORMAT "LINEAR FORMAT"
  set_global_assignment -name PWRMGT_LINEAR_FORMAT_N "-12"
@@ -348,6 +348,17 @@
 +set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to jp2_3_10m
 +set_location_assignment PIN_CD23 -to jp2_4_gnd
 +set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to jp2_4_gnd
++# The PLLs, each at the site where it has been tested on a board, so that a derived design keeps
++# them there (Quartus fails a design that cannot) and fpga/build.sh checks the fit did. A PLL
++# fed from the fabric does not work at every site: at IOPLL_X106_Y2_N346, where a derived
++# design's fit once put eth0's PTP clock PLL, it never locked, on a pin or on the board clock,
++# held in reset until asked or released from the start, with no warning from Quartus (derby,
++# 7 December 2026). A clock from the fabric enters the periphery only at the die's left and right
++# edges: a PLL fed from the fabric belongs in an edge block (X121_Y31, X121_Y6, X1_Y3), not a middle
++# one (X106_Y2, X106_Y53), which works only from a dedicated pin of its own block.
++set_location_assignment IOPLL_X106_Y53_N346 -to "u_baseline_top|u_shell_subsys|u_clks_and_rsts|clks_and_rsts|u_sys_pll|iopll_0|tennm_ph2_iopll"
++set_location_assignment IOPLL_X121_Y6_N846 -to "u_baseline_top|hdmi_pll|altera_iopll_inst|tennm_ph2_iopll"
++set_location_assignment IOPLL_X121_Y31_N846 -to "u_baseline_top|ptp_ref_pll|altera_iopll_inst|tennm_ph2_iopll"
 +set_location_assignment PIN_H14 -to jp1_14_ptp_trig
 +set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to jp1_14_ptp_trig
 +set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to jp1_14_ptp_trig

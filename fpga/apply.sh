@@ -23,8 +23,9 @@
 #      files for the three hooks (ext/).
 #   3. Patches the three files of Altera's that are edited by hand: the top level, the pin and
 #      project settings, the timing constraints (top-level.patch).
-#   4. The derived design, if any: its Platform Designer scripts, its files for the hooks, its
-#      sources, constraints and assignments. Nothing of the base's is edited.
+#   4. The derived design, if any: its constraints to be read before its IPs' (*_in.sdc), its
+#      Platform Designer scripts, its files for the hooks, its sources, constraints and
+#      assignments. Nothing of the base's is edited.
 #   5. Checks that the SoC settings are still those recorded in hps-settings.txt: a core image
 #      loads only on an HPS image with the same settings.
 set -eu
@@ -102,6 +103,16 @@ grep -qx 'out/' .gitignore 2>/dev/null || printf '\n# Build outputs\nout/\n' >> 
 # 4. The derived design.
 if [ -n "$core" ]; then
     echo "== derived design $NAME, from $core"
+    # constraints/*_in.sdc: constraints to be read before those of the derived design's IPs (a
+    # clock on a PLL's reference input, say: ptp_refclk_in.sdc is the base's). Quartus reads the
+    # project's constraint files in the order of the .qsf, and the Platform Designer scripts
+    # below add the IPs' files at its end; so these are listed now, before them.
+    for f in "$core"/constraints/*_in.sdc; do
+        [ -f "$f" ] || continue
+        [ ! -e "${f##*/}" ] || fail "constraints/${f##*/} has the name of a file of the base design"
+        cp "$f" .
+        printf 'set_global_assignment -name SDC_FILE %s\n' "${f##*/}" >> baseline_a55.qsf
+    done
     # platform-designer.txt: one qsys-script run a line, "SYSTEM.qsys SCRIPT [ARGS...]", the
     # script's path relative to CORE_DIR.
     if [ -f "$core/platform-designer.txt" ]; then
@@ -120,6 +131,7 @@ if [ -n "$core" ]; then
     [ ! -d "$core/src" ] || cp -r "$core/src/." src/
     for f in "$core"/constraints/*.sdc; do
         [ -f "$f" ] || continue
+        case $f in *_in.sdc) continue ;; esac     # listed above
         [ ! -e "${f##*/}" ] || fail "constraints/${f##*/} has the name of a file of the base design"
         cp "$f" .
     done
