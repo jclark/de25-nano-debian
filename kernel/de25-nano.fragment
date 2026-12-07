@@ -9,3 +9,5 @@ CONFIG_FB_SIMPLE=y
 # Device tree overlays from user space (/sys/kernel/config/device-tree/overlays), for loading
 # a core image from Linux through the FPGA region; carried by de25-nano-mainline/v7.4
 CONFIG_OF_CONFIGFS=y
+# TI TMP117 temperature sensor (IIO), as on a timing board: chrony's tempcomp can read in_temp_raw
+CONFIG_TMP117=m
