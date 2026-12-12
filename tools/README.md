@@ -45,6 +45,31 @@ HDMI pin timing has changed; the delay in use is set in `/usr/sbin/de25-hdmi-ini
 To put the text console back afterwards: `printf '\033c' | sudo tee /dev/tty1` and
 `sudo systemctl restart getty@tty1`.
 
+### Checked by a capture device
+
+`hdmi-capture-test.py` does the looking instead of a person. It runs on another machine, one
+with a USB HDMI capture device connected to the board's HDMI output, and reaches the board by
+ssh (a user with sudo without a password; `i2c-tools` on the board for `sweep`). It needs
+`python3` and `v4l2-ctl` (package `v4l-utils`), and access to the capture device
+(`/dev/video0` unless `--device` says otherwise).
+
+```
+python3 hdmi-capture-test.py BOARD check        # both test pictures, at the clock delay in use
+python3 hdmi-capture-test.py BOARD sweep        # the same at each of the 8 clock delays
+python3 hdmi-capture-test.py BOARD soak 600     # a still picture for 600 s, every captured frame compared
+```
+
+It writes pictures into the frame buffer, captures them, and compares every pixel with what
+the capture device should give. One picture toggles one of the 24 data wires at a time, at
+random on every pixel; the other is a random grey on every pixel, so all 24 toggle together.
+A good result is `0 wrong` for both. `sweep` shows which delays are clean and, at the edge,
+which wires fail first; it puts the delay back. All three put the console picture back.
+
+It is written for the MacroSilicon MS2109 (USB ID `534d:2109`), a cheap device that is not
+lossless but is exactly repeatable; the comment at the top of the script says what it does
+to a picture and how the test allows for it. Its limits: it sees 5 frames a second of the
+board's 60, and it tests the whole path, cable and capture device included.
+
 ## Fan
 
 ```
