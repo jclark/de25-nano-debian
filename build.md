@@ -24,7 +24,7 @@ on a card, and one is selected.
 | The flash | Left as it came from the factory | Holds the HPS image built here. The core image is then a file on the SD card, loaded at every boot. |
 | What you need | Docker | Also Altera's Quartus Pro 26.3, which is free for this FPGA, installed on the build machine (38 GB), to build the FPGA design |
 | Debian, near-mainline kernel, serial console, Ethernet with its PTP clock | yes | yes |
-| PPS input and output, UART, I2C and SPI on the 40-pin headers | no | yes |
+| PPS input and output, UART and I2C on the 40-pin headers | no | yes |
 | Fan control | no: the fan runs at its power-on speed, which is loud | yes |
 | HDMI console, 1920x1080 | no | yes |
 | The way back | Put the original card back in | One command writes back the copy of the flash that was saved to the card before the write |

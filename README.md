@@ -3,7 +3,7 @@
 This repository provides a Debian 13 card image for the
 [Terasic DE25-Nano](https://www.terasic.com.tw/) (Altera Agilex 5 SoC FPGA), and everything
 needed to build it from source. With it the board's hardware works under Linux: Ethernet
-with its PTP clock, the fan controller, HDMI, and a UART, I2C, SPI and PPS signals on the
+with its PTP clock, the fan controller, HDMI, and a UART, I2C and PPS signals on the
 40-pin GPIO headers. What is not Debian's comes as Debian packages, so a running board is
 updated by installing newer ones, and other FPGA designs can be built on the one here and
 installed beside it.

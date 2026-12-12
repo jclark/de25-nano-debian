@@ -86,7 +86,6 @@ else
 fi
 
 rm -f "$out"/de25-nano-core-base_*.deb
-DESCRIPTION="The base core: the PTP clock's pulse-per-second input and output, a UART, two I2C
-buses and two SPI masters on the GPIO headers, the fan controller, and HDMI output from a
-frame buffer." "$top/packages/mkdeb-core" base "$CORE_BASE_VERSION" "$f" "$out"
+DESCRIPTION="The base core: the PTP clock's pulse-per-second input and output, a UART and
+two I2C buses on the GPIO headers, the fan controller, and HDMI output from a frame buffer." "$top/packages/mkdeb-core" base "$CORE_BASE_VERSION" "$f" "$out"
 ls -l "$out"

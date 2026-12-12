@@ -45,9 +45,7 @@ What the base core gives Linux:
 | JP1 pin 6, output | PTP clock periodic output, channel 1 (`perout`) |
 | JP1 pin 8 TX, pin 10 RX | UART0, `/dev/ttyS1` |
 | JP1 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC0, `i2c@10c02a00`) |
-| JP1 pins 33 SCLK, 35 MOSI, 37 MISO, 39 SS0, 40 SS1 | SPI master 0 |
 | JP2 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC1, `i2c@10c02b00`) |
-| JP2 pins 33 SCLK, 35 MOSI, 37 MISO, 39 SS0, 40 SS1 | SPI master 1 |
 | the board's I2C bus with the fan controller and the HDMI transmitter | I2C bus 0: the fan controller gets its kernel driver (`amc6821`); the HDMI transmitter is set up by a script |
 | HDMI socket | 1920x1080, 60 Hz video from the frame buffer at 0xBF000000 |
 | user LEDs 0 to 2 (they light on a low level) | diagnostics: 0 pixel clock PLL locked, 1 PLL lost lock since load, 2 the video block ran out of data in the last half second. Healthy: LED 0 off, 1 and 2 on. |
@@ -98,7 +96,7 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 
 | | |
 |---|---|
-| `tcl/hps_connections.tcl` | Routes SoC peripherals to the FPGA: EMAC0's PTP signals, UART0, I2C0, I2C_EMAC0 and SPI master 0 (JP1), I2C_EMAC1 and SPI master 1 (JP2), and EMAC1, which makes the SoC offer the timestamp hubs' counter input. These are the SoC settings. |
+| `tcl/hps_connections.tcl` | Routes SoC peripherals to the FPGA: EMAC0's PTP signals, UART0, I2C0, I2C_EMAC0 (JP1), I2C_EMAC1 (JP2), SPI masters 0 and 1 (on no pin of the base's: for a derived design), and EMAC1, which makes the SoC offer the timestamp hubs' counter input. These are the SoC settings. |
 | `tcl/export_connections.tcl` | Passes those connections up the three levels of the design |
 | `tcl/hps_settings.tcl`, `hps-settings.txt`, `BOOT_NAME` | The SoC settings as Platform Designer reports them, the record of them, and their name (`base`): see "The SoC settings" below |
 | `tcl/sys_pll.tcl` | Sets the system PLL's reference to the 50 MHz the board gives it (Altera's port of the design left it at 100 MHz, so the "100 MHz" system clock ran at 50 MHz) |
@@ -179,12 +177,20 @@ places, and a derived design's files take the place of the base's.
   them ends with a comma. The base's are empty.
 - `logic.svh` is included just before the SoC system is instantiated, so that
   `connections.svh` can use what it declares. Implicit wires are switched off: declare
-  everything. It must drive three signals, which the base's file ties off:
+  everything. It must drive five signals, which the base's file ties off:
   `fpga2hps_interrupts[31:0]`, the FPGA-to-SoC interrupt lines (GIC SPI 49 + bit, level);
-  and `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input. Before
+  `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input; and `spim0_miso`
+  and `spim1_miso`, the data inputs of the SoC's two SPI masters (held high when not
+  used). Before
   `de25-nano-core-base` 0.6 there was a fourth, `emac_ptp_ref_clk`, eth0's PTP reference
   clock from the FPGA; the base drives it now (below), and a derived design that still
   drives it fails to build, with two drivers on one net.
+- The SoC's two SPI masters (`spi0` and `spi1` in the kernel's device tree) are routed to
+  the FPGA and the base puts them on no pin: a derived design may. Beside the data inputs
+  above it has, for each, the clock, data out and two chip selects (low when chosen):
+  `spim0_sclk`, `spim0_mosi`, `spim0_ss0_n`, `spim0_ss1_n`, and the same with `spim1`. It
+  connects them to ports of its own and enables the node in its overlay. Up to base 0.6 the
+  base had them on pins 33, 35, 37, 39 and 40 of JP1 and JP2, which are now free.
 - It may use the top level's ports, and `sys_clk_100` and `sys_clk_100_reset_n`, the
   100 MHz system clock and its reset. Among the ports are the four 10 MHz inputs,
   `jp1_1_10m`, `jp1_3_10m`, `jp2_1_10m` and `jp2_3_10m`, which a derived design may read

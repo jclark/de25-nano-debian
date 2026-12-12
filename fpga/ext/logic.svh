@@ -1,6 +1,6 @@
 // Hook: the declarations and logic of a derived design, included in the top-level module just
 // before the system (baseline_top) is instantiated. A derived design replaces this file with
-// its own, which must drive the three signals below.
+// its own, which must drive the five signals below.
 //
 // The file is read with `default_nettype none`: declare every wire, here, including those the
 // derived design's ext/connections.svh uses. It may use the top level's ports and these signals:
@@ -9,6 +9,10 @@
 //     jp1_6_ptp_pps                      EMAC0's PPS output
 //     jp1_1_10m, jp1_3_10m,              the 10 MHz inputs of eth0's PTP clock: read them,
 //     jp2_1_10m, jp2_3_10m               never drive them
+//     spim0_sclk, spim0_mosi,            the SoC's SPI master 0 (spi0 in the kernel's device
+//     spim0_ss0_n, spim0_ss1_n           tree): its clock, data out and two chip selects
+//     spim1_sclk, spim1_mosi,            (low when chosen), to put on pins of the derived
+//     spim1_ss0_n, spim1_ss1_n           design's own; SPI master 1 (spi1) likewise
 // eth0's PTP reference clock (emac_ptp_ref_clk) is the base's: not this file's to drive.
 
 // The 32 FPGA-to-SoC interrupt lines (GIC SPI 49 + bit, level): none used.
@@ -17,3 +21,7 @@ assign fpga2hps_interrupts = '0;
 // The timestamp hubs' counter input: a running clock and a count of zero.
 assign hub_cnt_clk = sys_clk_100;
 assign hub_cnt     = 64'd0;
+
+// The SPI masters' data inputs: nothing connected, held high.
+assign spim0_miso = 1'b1;
+assign spim1_miso = 1'b1;

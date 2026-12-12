@@ -62,18 +62,8 @@
 	status = "okay";
 };
 
-/* SPI master 0 on JP1: pin 33 SCLK, 35 MOSI, 37 MISO, 39 SS0, 40 SS1. */
-&spi0 {
-	status = "okay";
-};
-
 /* I2C_EMAC1 on JP2: pin 36 SCL, pin 38 SDA. */
 &i2c3 {
-	status = "okay";
-};
-
-/* SPI master 1 on JP2: pin 33 SCLK, 35 MOSI, 37 MISO, 39 SS0, 40 SS1. */
-&spi1 {
 	status = "okay";
 };
 

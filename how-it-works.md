@@ -189,13 +189,8 @@ edge. The signals are 3.3 V logic.
 | 14 | PPS in (input) | The Ethernet PTP clock, external timestamp channel 1 | | |
 | 29 | 3.3 V (up to 1.5 A) | | 3.3 V | |
 | 30 | ground | | ground | |
-| 33 | SPI SCLK (output) | SPI master 0 | SPI SCLK (output) | SPI master 1 |
-| 35 | SPI MOSI (output) | SPI master 0 | SPI MOSI (output) | SPI master 1 |
 | 36 | I2C SCL | I2C_EMAC0, `10c02a00.i2c` | I2C SCL | I2C_EMAC1, `10c02b00.i2c` |
-| 37 | SPI MISO (input) | SPI master 0 | SPI MISO (input) | SPI master 1 |
 | 38 | I2C SDA | I2C_EMAC0, `10c02a00.i2c` | I2C SDA | I2C_EMAC1, `10c02b00.i2c` |
-| 39 | SPI SS0 (output) | SPI master 0 | SPI SS0 (output) | SPI master 1 |
-| 40 | SPI SS1 (output) | SPI master 0 | SPI SS1 (output) | SPI master 1 |
 
 Linux numbers PTP clocks and I2C buses in the order their drivers start, so the numbers
 are not fixed. With the base core alone the Ethernet PTP clock is `/dev/ptp0`; `ethtool -T
