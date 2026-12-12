@@ -29,6 +29,10 @@
 #   5. Checks that the SoC settings are still those recorded in hps-settings.txt: a core image
 #      loads only on an HPS image with the same settings.
 set -eu
+# Nothing here needs a display, and Quartus's Platform Designer tools (qsys-script) fail with
+# "Can't connect to X11 window server" when DISPLAY names a server that refuses them, as it
+# does in an ssh session or an agent's shell that inherited DISPLAY from a desktop.
+unset DISPLAY
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 1 ] || [ $# -eq 2 ] || { sed -n '2,27p' "$0"; exit 2; }
 design=$(cd "$1" && pwd)

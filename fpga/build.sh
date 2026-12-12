@@ -30,6 +30,10 @@
 # and prepared once in WORK; if the sources it was prepared from have changed since, the script
 # stops. To start again from clean, delete that directory.
 set -eu
+# Nothing here needs a display, and Quartus's Platform Designer tools (qsys-script) fail with
+# "Can't connect to X11 window server" when DISPLAY names a server that refuses them, as it
+# does in an ssh session or an agent's shell that inherited DISPLAY from a desktop.
+unset DISPLAY
 top=$(cd "$(dirname "$0")/.." && pwd)
 q=$top/fpga/q
 fail() { echo "fpga/build.sh: $*" >&2; exit 1; }

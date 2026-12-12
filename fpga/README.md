@@ -118,6 +118,9 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 
 The scripts in `tcl/` are run by Quartus's `qsys-script`; they change the Platform Designer
 files (`.qsys`, `.ip`), which are machine-written and not meant to be edited by hand.
+`qsys-script` fails with `Can't connect to X11 window server` if `DISPLAY` names a display
+it may not use (an ssh session, an agent's shell), though it opens no window: `apply.sh` and
+`build.sh` unset `DISPLAY` for that reason; run it by hand as `env -u DISPLAY fpga/q qsys-script ...`.
 
 ### The SoC settings
 
