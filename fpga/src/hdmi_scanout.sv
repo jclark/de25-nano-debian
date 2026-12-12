@@ -10,9 +10,15 @@
 // sides restart by a handshake: the pixel side raises "flush"; the reader stops asking, lets
 // outstanding reads finish, resets its write pointer and answers "ack"; the pixel side then
 // resets its read pointer and drops "flush"; the reader starts the next frame from FB_BASE.
-// So a frame that ran short of data (shown as black from that point) cannot disturb the next
-// one. If the answer comes too late in the blanking for the FIFO to fill, the next frame is
-// black and the restart happens in the blanking after it. The raster never stops.
+// So a frame that ran short of data cannot disturb the next one. If the answer comes too late
+// in the blanking for the FIFO to fill, the next frame is black and the restart happens in the
+// blanking after it. The raster never stops.
+//
+// Running short of data: a word (8 pixels) that is not in the FIFO when its first pixel is due
+// is shown black, all 8 pixels, and counted as late. Late words are thrown away as they arrive,
+// one a clock, so the pixel side catches up as soon as the memory delivers faster than the
+// display takes, and the picture goes on at the right place in the same frame. (Until
+// December 2026 the rest of the frame was black.) A pixel shown is always the right one.
 //
 // The FIFO holds 2**AW words of 8 pixels: by default 4096 words, about 17 lines or 220
 // microseconds of video, so that delays on the memory port (the CPU uses the same memory)
@@ -34,7 +40,16 @@
 
 module hdmi_scanout #(
     parameter logic [31:0] FB_BASE = 32'hBF00_0000,
-    parameter int          AW      = 12            // FIFO of 2**AW words
+    parameter int          AW      = 12,           // FIFO of 2**AW words
+    // The raster: 1920x1080 at 60 Hz (CEA-861 format 16), both syncs positive. Parameters only
+    // so that the formal checks (formal/hdmi_scanout_fv.sv) can use a small one: H_ACTIVE must
+    // be a multiple of 8, and the frame's words a multiple of BURST.
+    parameter int H_ACTIVE = 1920, H_FP = 88, H_SYNC = 44, H_TOTAL = 2200,
+    parameter int V_ACTIVE = 1080, V_FP = 4,  V_SYNC = 5,  V_TOTAL = 1125,
+    // end-of-frame restart: requested at the start of line FLUSH_ON; the read side restarts when
+    // the memory side has answered, but not from line FLUSH_LAST on (too close to the next frame)
+    parameter int FLUSH_ON = V_ACTIVE + 1, FLUSH_LAST = V_TOTAL - 8,
+    parameter int BURST    = 16                    // words a read burst: 16 at most
 ) (
     // memory side
     input  logic         mem_clk,
@@ -54,14 +69,6 @@ module hdmi_scanout #(
     output logic         vid_vs,
     output logic         dbg_bad           // this frame ran out of data (pix_clk domain)
 );
-    // 1920x1080 at 60 Hz (CEA-861 format 16), both syncs positive
-    localparam int H_ACTIVE = 1920, H_FP = 88, H_SYNC = 44, H_TOTAL = 2200;
-    localparam int V_ACTIVE = 1080, V_FP = 4,  V_SYNC = 5,  V_TOTAL = 1125;
-    // end-of-frame restart: requested at the start of line FLUSH_ON; the read side restarts when
-    // the memory side has answered, but not from line FLUSH_LAST on (too close to the next frame)
-    localparam int FLUSH_ON = V_ACTIVE + 1, FLUSH_LAST = V_TOTAL - 8;
-
-    localparam int BURST = 16;
     localparam int FRAME_WORDS = H_ACTIVE * V_ACTIVE / 8;   // 259200, a multiple of BURST
     localparam int DEPTH = 1 << AW;
 
@@ -173,7 +180,12 @@ module hdmi_scanout #(
     logic [11:0] hcnt;
     logic [10:0] vcnt;
     logic [2:0]  px;                    // pixel within the 256-bit word
-    logic        bad;                   // ran out of data in this frame: black until the next one
+    logic        bad;                   // no frame is being shown: from the flush to the restart
+    logic        word_ok;               // the word of the current 8 pixels is being shown
+    logic        ran_out;               // a word of this frame came too late and was shown black
+    logic [18:0] late;                  // words of this frame still to be thrown away: they were
+                                        // not there when they were due
+    logic        none_late;             // late == 0
     logic        fifo_rd;
 
     always_ff @(posedge pix_clk) begin
@@ -182,9 +194,14 @@ module hdmi_scanout #(
     end
     wire         rempty  = (rgray == wgray_p2);
     wire         active  = (hcnt < H_ACTIVE) && (vcnt < V_ACTIVE);
-    wire         show    = active && !bad && !rempty;
-    assign fifo_rd = show && (px == 3'd7);
-    assign dbg_bad = bad;
+    wire         first   = active && (px == 3'd0);          // the first pixel of a word
+    wire         avail   = !bad && !rempty && none_late;    // the FIFO's head is the word due now
+    wire         show    = active && (first ? avail : word_ok);
+    wire         missed  = first && !avail && !bad;         // a word is due and is not there
+    wire         drop    = !bad && !show && !rempty && !none_late;   // the head is a late word
+    wire [18:0]  late_n  = (missed && !drop) ? late + 1'b1 : (drop && !missed) ? late - 1'b1 : late;
+    assign fifo_rd = (show && (px == 3'd7)) || drop;
+    assign dbg_bad = bad || ran_out;
     // it has answered the flush, and there is time for the FIFO to fill before line 0: restart
     wire         restart = flush_pix && ack_p2 && (vcnt > FLUSH_ON) && (vcnt < FLUSH_LAST);
     // The read pointer's next value is formed here so that the RAM's read address can be a
@@ -202,6 +219,7 @@ module hdmi_scanout #(
         if (pix_rst) begin
             hcnt <= '0; vcnt <= 11'(V_ACTIVE);   // start in the blanking, so a flush comes first
             px <= '0; bad <= 1'b1; flush_pix <= 1'b0;
+            word_ok <= 1'b0; ran_out <= 1'b0; late <= '0; none_late <= 1'b1;
             vid_d <= '0; vid_de <= 1'b0; vid_hs <= 1'b0; vid_vs <= 1'b0;
         end else begin
             // raster counters
@@ -212,11 +230,11 @@ module hdmi_scanout #(
                 hcnt <= hcnt + 1'b1;
             end
 
-            // pixel within the word, and running out of data
-            if (active) begin
-                if (show) px <= px + 1'b1;
-                else      bad <= 1'b1;
-            end
+            // pixel within the word (a line is a whole number of words), and running out of data
+            if (active) px <= px + 1'b1;
+            if (first)  word_ok <= avail;
+            if (missed) ran_out <= 1'b1;
+            late <= late_n; none_late <= (late_n == '0);
 
             // end of frame (in the vertical blanking, so nothing above touches these): ask the
             // memory side to stop and reset; the frame after this one is black unless it answers
@@ -225,6 +243,7 @@ module hdmi_scanout #(
             end
             if (restart) begin
                 px <= '0; bad <= 1'b0; flush_pix <= 1'b0;
+                word_ok <= 1'b0; ran_out <= 1'b0; late <= '0; none_late <= 1'b1;
             end
 
             // outputs, one clock after the counters

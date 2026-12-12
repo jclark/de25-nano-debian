@@ -111,7 +111,7 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
 | `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | The PLL's 10 MHz reference clock, read before the PLL's own constraints so that they make its 400 MHz clock from it; the controller's synchronisers |
 | `sim/` | Test benches for the video block and for eth0's PTP clock controller, and their runners |
-| `formal/` | Formal checks of eth0's PTP clock controller (not copied into the design) |
+| `formal/` | Formal checks of eth0's PTP clock controller and of the video block (not copied into the design) |
 | `reports/` | Timing analyser scripts: the HDMI pin timing at every corner (`io.tcl`), a datasheet report, and the paths that a false-path exception hides |
 | `overlay/` | The overlay template and its build script |
 | `example/` | A small design built on the base |
@@ -298,6 +298,32 @@ a design in another repository. A derived build produces `fpga.rbf` and `fpga.dt
 HPS image. Its overlay is the base's with the design's fragments added, and names the core,
 so that `de25-fpga` on the board can tell which core is running.
 
+### The video block when the memory is busy
+
+The video block reads the frame buffer from the memory the CPU is using, about 500 MB every
+second, and keeps 4096 words (220 microseconds of video) in a FIFO so that a delay on the
+memory port does not show. When the FIFO does run empty, the words that are not there in
+time are shown black, 8 pixels each, and thrown away when they arrive; the picture goes on
+at the right place as soon as the memory has caught up, in the same frame. (Up to base 0.6
+the rest of the frame was black.)
+
+It ran empty, with the SoC as it comes out of reset, while the CPU was moving a great deal of
+memory: on one board, in 14 of 1810 frames while `sort -S 400M` sorted 30 million numbers,
+and in 181 of 1217 with three processes copying 48 MB blocks without pause; in none while
+compressing on four cores, writing to the card, reading files, or scrolling the console. In
+every case the memory port kept answering (no gap between words longer than 35
+microseconds): it was served too slowly, not held up, so a deeper FIFO would not cure it.
+Giving the video block's reads more priority was tried and did not help. Every port into
+memory has a QoS generator in the SoC's memory interconnect (HPS manual 814346, 13.4.4), and
+the FPGA-to-SDRAM bridge's (`tbu2noc_I_main_QosGenerator_*` at 0x18001388, which answers only
+secure accesses) comes out of reset as a regulator: its reads have urgency 2 only while it
+moves less than a threshold, and 0 above it. With that generator set to fixed mode, at read
+urgency 2 and at 3 (written through BL31 from the boot script and read back, 12 December
+2026), the sort still starved 97 and 77 of about 5700 frames, against 112 as it comes out of
+reset, and three copying processes as many as before. Not tried: lowering the urgency of the
+CPU's own ports. If such a setting is ever wanted, the place for it is the SPL's device tree
+(`intel,socfpga-secreg` nodes), which is in the flash.
+
 ### The applied design, kept in its own repository
 
 The result of `apply.sh` is the complete design. A copy of it is kept in a copy of Altera's
@@ -393,6 +419,41 @@ raster against CEA-861, the position of every pixel, and the memory requests, wi
 a slow, stalled or bursty memory (see the top of `sim/tb_hdmi_scanout.sv`). A good run ends
 with `RESULT: raster errors 0, memory errors 0, wrong pixels 0, ...`. Change the video block
 only with this passing first.
+
+### The video block's formal checks
+
+```
+fpga/formal/run.sh          # seconds
+fpga/formal/run.sh all      # also the long ones, side by side
+```
+
+The same tools as for eth0's clock controller. What the video block does when the memory is
+late (a word not there in time is shown black and thrown away when it arrives, and the
+picture goes on at the right place) is checked with a small raster and a small FIFO:
+
+- The pixel side alone, cut off from the memory side so that the FIFO looks empty or not and
+  a restart comes or not whenever the solver likes, and with the pixel PLL free to lose lock:
+  proved for every input sequence (`prove`) that the raster never stops and does not depend
+  on the memory, that a pixel not taken from the FIFO is black, that the words taken, the
+  words still to be thrown away and the word being shown always add up to the words whose
+  turn has come, and so that a word shown is the word of that place. `pixcover` reaches a
+  word shown after another was late in the same frame, two late at once, a late word thrown
+  away, and a frame's last word with none late.
+- The whole block with a memory that gives every pixel its own number, holds requests off
+  and answers as late as the solver likes: every pixel that comes out is black or the right
+  one, and the memory port keeps its rules. On one clock for both sides for 420 clocks, about
+  three frames (`same`, 15 minutes); on two unrelated clocks through the first frame (`bmc`,
+  and `relock` with the pixel PLL losing lock at any time). `good`: with a memory that keeps
+  up, no pixel of a started frame is black. `cover` and `samecover` reach a whole frame,
+  running out and going on in the same frame, and (`samecover`) a whole frame after one that
+  ran out.
+
+`run.sh` runs `prove` and `pixcover`; `run.sh all` the rest too. Side by side on one machine
+they took: `samecover` 4 minutes, `cover` 13, `same` 15, `good` 33, `bmc` 2 hours 40 minutes
+and `relock` 3 hours. A reset of the memory side in mid-run is not modelled.
+A cover task that does not reach all its statements is a failure: the first versions of the
+two-clock checks passed with clocks that never ran. Change the video block only with
+`run.sh` and the simulation passing, and `run.sh all` before a release.
 
 ### HDMI pin timing
 

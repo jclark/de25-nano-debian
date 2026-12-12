@@ -1,22 +1,49 @@
 #!/bin/sh
-# Formal checks of src/ptp_refclk.sv: the three tasks of ptp_refclk.sby (prove, bmc, cover).
+# Formal checks of src/ptp_refclk.sv (ptp_refclk.sby) and src/hdmi_scanout.sv (hdmi_scanout.sby).
 # Needs OSS CAD Suite (sby, yosys with the slang plugin, bitwuzla) on the PATH, or in
-# ~/.local/oss-cad-suite. Works in work/formal/. A good run ends with "formal: all passed",
-# after a few seconds.
+# ~/.local/oss-cad-suite. Works in work/formal/.
+#
+# Usage: fpga/formal/run.sh        the tasks that take seconds: all of ptp_refclk's, and the
+#                                  video block's unbounded proof of its pixel side with its cover
+#        fpga/formal/run.sh all    also the video block's bounded checks of the whole block,
+#                                  on one clock and on two; they run side by side and take long
+#                                  (the README says how long)
+# A good run ends with "formal: all passed".
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 w=$here/../../work/formal
 mkdir -p "$w"
+cd "$here"
 [ ! -d "$HOME/.local/oss-cad-suite/bin" ] || PATH=$HOME/.local/oss-cad-suite/bin:$PATH
-for task in prove bmc cover; do
-    rm -rf "$w/ptp_refclk_$task"
-    if sby -f -d "$w/ptp_refclk_$task" "$here/ptp_refclk.sby" $task > "$w/ptp_refclk_$task.log" 2>&1; then
-        echo "formal: $task passed"
+
+one() {   # one DESIGN TASK: run a task, say how it went
+    rm -rf "$w/$1_$2"
+    if sby -f -d "$w/$1_$2" "$here/$1.sby" "$2" > "$w/$1_$2.log" 2>&1; then
+        echo "formal: $1 $2 passed"
     else
-        grep -E 'failed assertion|Unreached cover|ERROR' "$w/ptp_refclk_$task.log" | sed 's/^/    /' || true
-        echo "formal: $task FAILED (work/formal/ptp_refclk_$task.log)"; exit 1
+        grep -E 'failed assertion|Assert failed|Unreached cover|ERROR' "$w/$1_$2.log" | sed 's/^/    /' || true
+        echo "formal: $1 $2 FAILED (work/formal/$1_$2.log)"; return 1
     fi
-done
+}
 # A cover task passes only if every cover statement is reached; say how many were.
-echo "formal: $(grep -o 'Reached cover statement.*: C_[a-z0-9_]*' "$w/ptp_refclk_cover.log" | sort -u | wc -l) of $(grep -c ' cover (' "$here/ptp_refclk_fv.sv") cover statements reached"
+covered() {   # covered DESIGN TASK HARNESS
+    echo "formal: $1 $2: $(grep -o 'Reached cover statement.*: C_[a-z0-9_]*' "$w/$1_$2.log" | sed 's/.*: //' | sort -u | wc -l) cover statements reached"
+}
+
+for task in prove bmc cover; do one ptp_refclk $task; done
+covered ptp_refclk cover
+for task in prove pixcover; do one hdmi_scanout $task; done
+covered hdmi_scanout pixcover
+
+if [ "${1:-}" = all ]; then
+    pids=
+    for task in same samecover bmc relock good cover; do
+        one hdmi_scanout $task & pids="$pids $!"
+    done
+    bad=0
+    for p in $pids; do wait "$p" || bad=1; done
+    [ $bad -eq 0 ] || exit 1
+    covered hdmi_scanout samecover
+    covered hdmi_scanout cover
+fi
 echo "formal: all passed"

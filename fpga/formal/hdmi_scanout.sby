@@ -1,0 +1,65 @@
+# Formal checks of src/hdmi_scanout.sv, small parameters. Two harnesses:
+#   hdmi_scanout_pix_fv.sv  the pixel side alone, cut off from the memory side, one clock
+#     prove:     its properties, unbounded (k-induction)
+#     pixcover:  they are not vacuous
+#   hdmi_scanout_fv.sv      the whole block with a memory
+#    on two unrelated clocks, through the first frame:
+#     bmc:       every pixel black or right, and the memory port's rules, whatever the memory does
+#     relock:    the same with the pixel PLL losing lock at any time
+#     good:      with a memory that keeps up, no pixel of a frame is black
+#     cover:     a whole frame; running out and going on in the same frame
+#    on one clock for both sides, through several frames:
+#     same:      as bmc
+#     samecover: as cover, and a whole frame after one that ran out
+# Run: fpga/formal/run.sh (OSS CAD Suite: sby, yosys with the slang plugin, bitwuzla)
+[tasks]
+prove pix
+pixcover pix
+bmc two plain
+relock two
+good two
+cover two plain
+same one
+samecover one
+
+[options]
+prove: mode prove
+prove: depth 6
+pixcover: mode cover
+pixcover: depth 150
+bmc: mode bmc
+bmc: depth 125
+relock: mode bmc
+relock: depth 125
+good: mode bmc
+good: depth 125
+cover: mode cover
+cover: depth 125
+same: mode bmc
+same: depth 420
+samecover: mode cover
+samecover: depth 300
+two: multiclock on
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+pix: read_slang --top hdmi_scanout_pix_fv hdmi_scanout_pix_fv.sv hdmi_scanout.sv
+plain: read_slang --top hdmi_scanout_fv hdmi_scanout_fv.sv hdmi_scanout.sv
+relock: read_slang -D RELOCK --top hdmi_scanout_fv hdmi_scanout_fv.sv hdmi_scanout.sv
+good: read_slang -D GOOD --top hdmi_scanout_fv hdmi_scanout_fv.sv hdmi_scanout.sv
+one: read_slang -D SAME --top hdmi_scanout_fv hdmi_scanout_fv.sv hdmi_scanout.sv
+pix: prep -flatten -top hdmi_scanout_pix_fv
+pix: cutpoint w:dut.wgray_p1 w:dut.ack_p1
+pix: async2sync
+two: prep -flatten -top hdmi_scanout_fv
+two: clk2fflogic
+one: prep -flatten -top hdmi_scanout_fv
+one: async2sync
+
+[files]
+hdmi_scanout_pix_fv.sv
+hdmi_scanout_fv.sv
+../src/hdmi_scanout.sv

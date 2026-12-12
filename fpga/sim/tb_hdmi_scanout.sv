@@ -72,8 +72,9 @@ module tb;
 
     // ---------------------------------------------------------------- memory model (Avalon slave)
     // Accepted bursts wait in a ring; words come back in order, one per clock at most.
-    logic [26:0] q_addr [0:255];
-    logic [7:0]  q_head = 0, q_tail = 0;
+    // (the block may have a FIFO's worth of bursts on their way: 256 of them with 4096 words)
+    logic [26:0] q_addr [0:1023];
+    logic [9:0]  q_head = 0, q_tail = 0;
     int          q_word = 0;             // next word of the burst at the head
     int          lat = 0;                // clocks before the head burst may start answering
     longint      bursts = 0, words = 0;
@@ -124,8 +125,8 @@ module tb;
             end
             expect_addr = mem_address + 27'd16;
             q_addr[q_tail] = mem_address;
-            q_tail = q_tail + 8'd1;
-            if (q_tail == q_head) begin mem_errors++; $display("MEM ERROR: more than 255 bursts outstanding"); end
+            q_tail = q_tail + 10'd1;
+            if (q_tail == q_head) begin mem_errors++; $display("MEM ERROR: more than 1023 bursts outstanding"); end
         end
         mem_waitrequest <= stress ? (($urandom(seed) % 4) == 0) : 1'b0;
         if (mem_read && mem_waitrequest) waited <= waited + 1;
@@ -140,7 +141,7 @@ module tb;
                 mem_readdatavalid <= 1'b1;
                 words <= words + 1;
                 if (q_word == 15) begin
-                    q_word = 0; q_head = q_head + 8'd1;
+                    q_word = 0; q_head = q_head + 10'd1;
                     lat = stress ? ($urandom(seed) % 12) : 2;
                 end else q_word++;
             end
