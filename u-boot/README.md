@@ -53,7 +53,11 @@ its own toolchain name and the SPL came out a different size.
   - `tf-a-tsn-global.patch`, added here: BL31 lets Linux and U-Boot reach the System
     Manager's registers only from a list, and on Agilex 5 the list leaves out TSN_GLOBAL
     (0x40), whose `ptp_clk_sel` bit chooses the PTP reference clock from the FPGA for the
-    EMACs. The patch adds it to the list.
+    EMACs. The patch adds it to the list. Linux already makes this choice on earlier
+    SoCs: for Cyclone V and Arria V, `dwmac-socfpga` sets the equivalent bit when the MAC's
+    device tree node has `altr,f2h_ptp_ref_clk`, a property in the kernel's binding; on
+    Agilex 5 the bit moved to TSN_GLOBAL, and the property can only be acted on with this
+    register in the list.
 - U-Boot: `https://github.com/terasic/u-boot-socfpga`, branch `de25-nano-v2025.01`, commit
   `d0f8813fd6bf`. It is U-Boot 2025.01 with Altera's and Terasic's additions.
 - Added here: `de25-nano.fragment`, merged into Terasic's `socfpga_agilex5_de25_nano_defconfig`. Its

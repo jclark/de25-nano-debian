@@ -4,6 +4,12 @@ FPGA's (emac_ptp_ref_clk). Linux and U-Boot reach the System Manager only throug
 register service, and that allows TSN_0..2 (0x44-0x4c) but not 0x40, so nothing outside
 EL3 could choose the clock from the FPGA.
 
+Linux already makes this choice on the SoCs before this one: for Cyclone V and Arria V
+(altr,socfpga-stmmac), dwmac-socfpga sets the PTP reference clock bit of the System Manager's
+EMAC control register when the MAC's device tree node has altr,f2h_ptp_ref_clk, a property
+in the kernel's binding (altr,socfpga-stmmac.yaml). On Agilex 5 the bit is in TSN_GLOBAL,
+and the same property can only be acted on if this register is in the list.
+
 --- a/plat/intel/soc/common/socfpga_sip_svc.c
 +++ b/plat/intel/soc/common/socfpga_sip_svc.c
 @@ -457,6 +457,7 @@
