@@ -57,7 +57,28 @@
      //
      // External FPGA Reset (unused)
      // input  wire              fpga_reset_n
-@@ -143,12 +191,14 @@
+@@ -84,20 +132,6 @@
+     // Clock and Reset
+     wire sys_clk_100;
+     wire sys_clk_100_reset_n;
+-    wire [31:0] niosv_pio_in;
+-    // Set this bit to enable the NiosV firmware. Disabled by default.
+-    wire nios_enable = 1'b0;
+-    assign niosv_pio_in = {31'b0, nios_enable};
+-
+-    wire [31:0] niosv_pio_out;
+-    wire nios_start;
+-    wire nios_done;
+-    wire nios_f2sdram_pass;
+-    wire nios_f2h_pass;
+-    assign nios_start = niosv_pio_out[0];
+-    assign nios_f2sdram_pass = niosv_pio_out[1];
+-    assign nios_f2h_pass = niosv_pio_out[2];
+-    assign nios_done = niosv_pio_out[3];
+ 
+     // Debounce logic to clean out push button glitches within 1ms
+     wire [BUTTONS_PIO_WIDTH-1:0] fpga_debounced_buttons;
+@@ -143,12 +177,14 @@
  
      // Drive the USER PIN LEDs to be the HPS LED outputs
      // in addition to the heartbeat LED
@@ -75,7 +96,7 @@
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +207,37 @@
+@@ -157,6 +193,51 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -104,6 +125,20 @@
 +    wire         hdmi_mem_read, hdmi_mem_readdatavalid, hdmi_mem_waitrequest;
 +    wire [255:0] hdmi_mem_readdata;
 +
++    // The FPGA-to-HPS bridge. The SoC settings have it switched on, and Altera's example had a
++    // Nios V processor asking on it, which is taken out (tcl/no_niosv_fabric.tcl). Quartus
++    // refuses a design that leaves the bridge unconnected, so its AXI port is here with
++    // nothing ever asked, and its answers are kept by one register.
++    wire         f2h_awready, f2h_wready, f2h_bvalid, f2h_arready, f2h_rvalid, f2h_rlast;
++    wire [4:0]   f2h_bid, f2h_rid;
++    wire [1:0]   f2h_bresp, f2h_rresp;
++    wire [7:0]   f2h_buser, f2h_ruser;
++    wire [255:0] f2h_rdata;
++    (* noprune *) reg f2h_unused;
++    always @(posedge sys_clk_100)
++        f2h_unused <= ^{f2h_awready, f2h_wready, f2h_bvalid, f2h_arready, f2h_rvalid, f2h_rlast,
++                        f2h_bid, f2h_rid, f2h_bresp, f2h_rresp, f2h_buser, f2h_ruser, f2h_rdata};
++
 +    // Hook: the declarations and logic of a derived design. It comes before the system below
 +    // so that the hook among its connections can use what is declared here. The file must
 +    // drive fpga2hps_interrupts, hub_cnt_clk and hub_cnt; the base's file ties them off and
@@ -113,12 +148,56 @@
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -237,7 +318,197 @@
+@@ -235,9 +316,239 @@
+         .user_switches_export                 (fpga_switches),
+         .user_push_buttons_export             (fpga_debounced_buttons),
          //
-         // NiosV subsys PIO
-         .niosv_pio_in_export                  (niosv_pio_in),
+-        // NiosV subsys PIO
+-        .niosv_pio_in_export                  (niosv_pio_in),
 -        .niosv_pio_out_export                 (niosv_pio_out)
-+        .niosv_pio_out_export                 (niosv_pio_out),
++        // The FPGA-to-HPS bridge: nothing asked (see f2h_unused above)
++        .f2h_axi_awid                         (5'd0),
++        .f2h_axi_awaddr                       (38'd0),
++        .f2h_axi_awlen                        (8'd0),
++        .f2h_axi_awsize                       (3'd0),
++        .f2h_axi_awburst                      (2'd0),
++        .f2h_axi_awlock                       (1'b0),
++        .f2h_axi_awcache                      (4'd0),
++        .f2h_axi_awprot                       (3'd0),
++        .f2h_axi_awqos                        (4'd0),
++        .f2h_axi_awregion                     (4'd0),
++        .f2h_axi_awvalid                      (1'b0),
++        .f2h_axi_awready                      (f2h_awready),
++        .f2h_axi_wdata                        (256'd0),
++        .f2h_axi_wstrb                        (32'd0),
++        .f2h_axi_wlast                        (1'b0),
++        .f2h_axi_wuser                        (8'd0),
++        .f2h_axi_wvalid                       (1'b0),
++        .f2h_axi_wready                       (f2h_wready),
++        .f2h_axi_bid                          (f2h_bid),
++        .f2h_axi_bresp                        (f2h_bresp),
++        .f2h_axi_buser                        (f2h_buser),
++        .f2h_axi_bvalid                       (f2h_bvalid),
++        .f2h_axi_bready                       (1'b0),
++        .f2h_axi_arid                         (5'd0),
++        .f2h_axi_araddr                       (38'd0),
++        .f2h_axi_arlen                        (8'd0),
++        .f2h_axi_arsize                       (3'd0),
++        .f2h_axi_arburst                      (2'd0),
++        .f2h_axi_arlock                       (1'b0),
++        .f2h_axi_arcache                      (4'd0),
++        .f2h_axi_arprot                       (3'd0),
++        .f2h_axi_arqos                        (4'd0),
++        .f2h_axi_arregion                     (4'd0),
++        .f2h_axi_arvalid                      (1'b0),
++        .f2h_axi_arready                      (f2h_arready),
++        .f2h_axi_rid                          (f2h_rid),
++        .f2h_axi_rdata                        (f2h_rdata),
++        .f2h_axi_rresp                        (f2h_rresp),
++        .f2h_axi_rlast                        (f2h_rlast),
++        .f2h_axi_ruser                        (f2h_ruser),
++        .f2h_axi_rvalid                       (f2h_rvalid),
++        .f2h_axi_rready                       (1'b0),
 +        //
 +        // Hook: the connections a derived design adds, to what its Platform Designer
 +        // scripts export from baseline_top. In the base the file is empty.
@@ -314,7 +393,33 @@
  endmodule
 --- a/baseline_a55.qsf
 +++ b/baseline_a55.qsf
-@@ -304,10 +304,169 @@
+@@ -250,7 +250,6 @@
+ set_global_assignment -name IP_FILE ip/fabric_subsys/button_pio.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/led_pio.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/peripherals_mm_bridge.ip
+-set_global_assignment -name IP_FILE ip/fabric_subsys/ocm.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/system_reset.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/system_clock.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/lwh2f_axi_bridge.ip
+@@ -271,17 +270,6 @@
+ set_global_assignment -name IP_FILE ip/baseline_top/sys_reset.ip
+ set_global_assignment -name QSYS_FILE baseline_top.qsys
+ 
+-set_global_assignment -name IP_FILE ip/niosv_subsys/f2sdram_address_span_extender.ip
+-set_global_assignment -name IP_FILE ip/niosv_subsys/fpga2hps_address_span_extender.ip
+-set_global_assignment -name IP_FILE ip/niosv_subsys/jtag_avalon_master.ip
+-set_global_assignment -name IP_FILE ip/niosv_subsys/jtag_uart.ip
+-set_global_assignment -name IP_FILE ip/niosv_subsys/niosv_clock.ip
+-set_global_assignment -name IP_FILE ip/niosv_subsys/niosv_m.ip
+-set_global_assignment -name IP_FILE ip/niosv_subsys/niosv_onchip_memory.ip
+-set_global_assignment -name IP_FILE ip/niosv_subsys/niosv_pio_in.ip
+-set_global_assignment -name IP_FILE ip/niosv_subsys/niosv_pio_out.ip
+-set_global_assignment -name IP_FILE ip/niosv_subsys/niosv_reset.ip
+-set_global_assignment -name QSYS_FILE niosv_subsys.qsys
+ 
+ 
+ #============================================================
+@@ -304,10 +292,169 @@
  set_global_assignment -name BOARD default
  set_global_assignment -name PWRMGT_VOLTAGE_OUTPUT_FORMAT "LINEAR FORMAT"
  set_global_assignment -name PWRMGT_LINEAR_FORMAT_N "-12"
@@ -508,3 +613,11 @@
 +set_false_path -from $MAIN_CLOCK -to [get_registers {*u_hdmi_scanout|vid_d[*]}]
 +# HDMI diagnostic on LED 2 comes from the pixel clock domain; an LED needs no timing.
 +set_false_path -to [get_ports {fpga_user_leds[2]}]
+--- a/project_config.mk
++++ b/project_config.mk
+@@ -7,5 +7,3 @@
+ 
+ # Enable functional simulation
+ SIM_ENABLED := 0
+-include $(THIS_MK_DIR)/niosv_build.mk
+-$(foreach revision,$(REVISION_NAMES),$(eval output_files/prep-$(revision).done: nios_mem.hex | $(NIOSV_FW_TARGET)-install))

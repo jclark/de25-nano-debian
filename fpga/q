@@ -10,8 +10,8 @@
 #
 # Quartus is looked for on this machine: in the directory named by DE25_QUARTUS, then where
 # Altera's installer puts it, ~/altera/<version> and /opt/altera/<version>, then on the PATH.
-# The directory is the one that holds quartus/, qsys/ and niosv/. The installation needs the
-# Agilex 5 device support and RiscFree, for the firmware of the design's self-test processor.
+# The directory is the one that holds quartus/ and qsys/. The installation needs the Agilex 5
+# device support.
 #
 # If none is found, a container is tried: Altera's image for that version from Docker Hub,
 # with the tools of fpga/quartus/Dockerfile added. Altera has published images up to 26.1.1
@@ -51,7 +51,7 @@ fi
 command -v docker >/dev/null || fail "no Quartus Pro $version on this machine (set DE25_QUARTUS to its directory), and no Docker"
 docker build -q -t "de25-nano-quartus:$version" --build-arg "VERSION=$version" "$top/fpga/quartus" >/dev/null 2>&1 ||
     fail "no Quartus Pro $version on this machine, and no container image for it could be built.
-Install Quartus Pro $version with Agilex 5 device support and RiscFree (fpga/README.md,
+Install Quartus Pro $version with Agilex 5 device support (fpga/README.md,
 \"Tools to download\"), in ~/altera/$version or with DE25_QUARTUS set to its directory."
 qhome=$top/work/quartus-home
 mkdir -p "$qhome"

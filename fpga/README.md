@@ -64,8 +64,9 @@ overlay need nothing, so start this task at the same time as Tasks B and K.
 ## Tools to download
 
 - Altera's Quartus Pro, the version in `QUARTUS_VERSION` (26.3), installed on the build
-  machine with Agilex 5 device support and RiscFree, which has the RISC-V compiler for the
-  firmware of the design's self-test processor. The software is free for this FPGA family.
+  machine with Agilex 5 device support. The software is free for this FPGA family. (Up to
+  base 0.6 the build also needed RiscFree, for the firmware of the Nios V processor in
+  Altera's example, which is taken out.)
   Altera's installer is downloaded from Altera's site, which asks for an account; the
   installer then fetches its parts itself, about 17 GB, and the installation takes 38 GB.
   Altera publishes containers of Quartus Pro on Docker Hub, which need no account, but none
@@ -104,7 +105,8 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and a port on system RAM (the SoC's FPGA-to-SDRAM bridge) for the video block |
 | `tcl/hdmi_f2s.tcl` | Puts Altera's adapter in front of that memory port; without its marker the SoC refuses the reads |
 | `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The registers of eth0's PTP clock controller (behind the lightweight bridge at 0x20010100), and its PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
-| `top-level.patch` | The changes to the three files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints |
+| `tcl/no_niosv_fabric.tcl`, `tcl/no_niosv_base.tcl` | Take out two parts of Altera's example that nothing here uses: its Nios V processor, which tests the bridges, and a 256 KB memory on the full HPS-to-FPGA bridge. Between them they took 261 of the device's 358 M20K memory blocks: the base now uses 40, all the video block's. The bridges stay, as the SoC settings have them: the full HPS-to-FPGA bridge with nothing on it, and the FPGA-to-HPS bridge, which Quartus will not have unconnected, tied off in the top level with nothing ever asked. |
+| `top-level.patch` | The changes to the four files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints, and the makefile fragment that built the Nios V's firmware |
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
 | `src/hdmi_scanout.sv` | The video block: generates the 1080p60 video timing and reads the frame buffer from system RAM. Its header comment describes it. |
 | `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives eth0 its output. Its header comment describes it and its registers. |

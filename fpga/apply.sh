@@ -86,6 +86,9 @@ qs baseline_top.qsys "$here/tcl/hdmi_f2s.tcl"
 # eth0's PTP reference clock from a header pin: the controller's registers, and its PLL.
 qs fabric_subsys.qsys "$here/tcl/ptp_refclk_fabric.tcl"
 qs baseline_top.qsys  "$here/tcl/ptp_refclk_base.tcl"
+# Altera's example Nios V processor and on-chip memory: taken out.
+qs fabric_subsys.qsys "$here/tcl/no_niosv_fabric.tcl"
+qs baseline_top.qsys  "$here/tcl/no_niosv_base.tcl"
 
 # 2. The added files.
 mkdir -p src sim ext

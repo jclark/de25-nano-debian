@@ -42,7 +42,7 @@ Everything is built from source on one x86-64 Linux machine.
 - An x86-64 Linux machine with Docker and git, about 10 GB of free disk, and a network
   connection.
 - For stage 2: Altera's Quartus Pro 26.3 installed on that machine, with Agilex 5 device
-  support and RiscFree, another 38 GB, and `make cmake patch device-tree-compiler`.
+  support, another 38 GB, and `make cmake patch device-tree-compiler`.
   Getting the installer needs an account with Altera; [fpga/README.md](fpga/README.md),
   "Tools to download", has the details. Installing a release needs none of this: its
   packages carry the built FPGA design.
