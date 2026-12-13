@@ -15,8 +15,10 @@ proc mk {inst type} { add_component $inst ip/baseline_top/$inst.ip $type; load_c
 proc done {inst} { save_component; reload_component_footprint $inst }
 
 reload_component_footprint u_fabric_subsys
-add_interface ptp_ref_csr avalon master
-set_interface_property ptp_ref_csr EXPORT_OF u_fabric_subsys.ptp_ref_csr
+foreach csr {ptp_ref_csr hdlcd_csr} {
+    add_interface $csr avalon master
+    set_interface_property $csr EXPORT_OF u_fabric_subsys.$csr
+}
 
 mk ptp_ref_refclk altera_clock_bridge
 setp EXPLICIT_CLOCK_RATE 10000000

@@ -52,7 +52,14 @@ fi
 
 bytes_per_pixel=4                               # x8r8g8b8, fixed in hdmi_scanout.sv
 stride=$((width * bytes_per_pixel))
-size=$((stride * height))
+frame=$((stride * height))
+size=$(sv_value FB_SIZE)
+case $size in *[!0-9]*) fail "FB_SIZE is not a plain number" ;; esac
+# The coherent pool allocates each buffer in a power-of-two number of pages.
+alloc=4096
+while [ "$alloc" -lt "$frame" ]; do alloc=$((alloc * 2)); done
+[ "$size" -ge $((2 * alloc)) ] && [ $((size % 4096)) -eq 0 ] &&
+    [ $((0x$base_hex % 4096)) -eq 0 ] || fail "need a page-aligned pool for at least two frames"
 # The memory port uses the low 30 bits. Require the entire picture to
 # fit in the first bridge window, starting on a 32-byte word.
 base=$((0x$base_hex))
@@ -64,9 +71,6 @@ trap 'rm -f "$tmp"' EXIT
 sed -e "s/@FB_UNIT@/$base_hex/g" \
     -e "s/@FB_BASE@/0x$base_hex/g" \
     -e "s/@FB_SIZE@/$(printf '0x%x' "$size")/g" \
-    -e "s/@FB_WIDTH@/$width/g" \
-    -e "s/@FB_HEIGHT@/$height/g" \
-    -e "s/@FB_STRIDE@/$stride/g" \
     "$here/de25-nano-base.dtso.in" > "$tmp"
 if grep -n '@[A-Z_]*@' "$tmp" >&2; then fail "a name in the template was not filled in"; fi
 for f in "$@"; do
@@ -80,4 +84,4 @@ mkdir -p "$(dirname "$out")"
 # The two checks switched off cannot work in an overlay: dtc does not see the
 # cell sizes of the nodes the fragments are applied to.
 dtc -@ -W no-ranges_format -W no-avoid_default_addr_size -I dts -O dtb -o "$out" "$tmp"
-echo "$out: core $name on boot $boot; frame buffer ${width}x${height} at 0x$base_hex, $size bytes in LPDDR4B"
+echo "$out: core $name on boot $boot; HDLCD ${width}x${height} at 0x$base_hex, $size bytes in LPDDR4B"

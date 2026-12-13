@@ -56,8 +56,9 @@ The sources and their exact versions are in [build.md](build.md) and the pages i
 
 ## Known limits
 
-- HDMI is 1920x1080 at 60 Hz only, with no monitor detection and no frame interrupt. One KVM
-  device refused the signal; a monitor and another capture device accept it.
+- The HDLCD core currently scans out only 1920x1080 at 60 Hz with tightly packed
+  XRGB8888 pixels. The kernel can offer other modes and formats. Use 1080p60 for now.
+  See [the display plan](plan/hdlcd.md) for the remaining work.
 - The board stores no Ethernet address. The first boot of a card makes one up and keeps it, so
   the address belongs to the card, not the board.
 - U-Boot is Terasic's and TF-A is Altera's, and neither is mainline. The SPL in a board's

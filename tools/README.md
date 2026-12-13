@@ -39,8 +39,9 @@ sudo python3 hdmi-test.py sweep 5        # step the transmitter's clock delay, 5
 sudo python3 hdmi-test.py move 10        # a moving bar: a heavy load on the memory
 ```
 
-`sweep` is for finding the range of clock delays that gives a clean image after the core's
-HDMI pin timing has changed; the delay in use is set in `/usr/sbin/de25-hdmi-init`.
+Both tools support `sweep` only on older cores that use `de25-hdmi-init`. With HDLCD
+the kernel drives the transmitter. To test a different clock delay, change
+`adi,clock-delay` in the overlay template, rebuild the overlay and boot with it.
 
 To put the text console back afterwards: `printf '\033c' | sudo tee /dev/tty1` and
 `sudo systemctl restart getty@tty1`.
@@ -59,6 +60,9 @@ python3 hdmi-capture-test.py BOARD sweep        # the same at each of the 8 cloc
 python3 hdmi-capture-test.py BOARD soak 600     # a still picture for 600 s, every captured frame compared
 ```
 
+It keeps the capture stream open throughout the test because closing it disconnects the
+MS2109's HDMI input. It waits up to 20 seconds for the console to appear and saves the
+picture in a private directory under `/var/tmp` on the board.
 It writes pictures into the frame buffer, captures them, and compares every pixel with what
 the capture device should give. One picture toggles one of the 24 data wires at a time, at
 random on every pixel; the other is a random grey on every pixel, so all 24 toggle together.

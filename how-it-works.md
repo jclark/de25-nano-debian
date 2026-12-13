@@ -275,30 +275,34 @@ different clock from `internal` there, only the path a 10 MHz pin falls back to.
 
 ### HDMI
 
-The board has two LPDDR4 chips. Linux runs in LPDDR4A. The FPGA keeps the picture
-in LPDDR4B and reads it out at 1920x1080, 60 Hz. Linux writes pixels through the full
-HPS-to-FPGA bridge. It still uses a `simple-framebuffer` (`/dev/fb0`).
+Linux runs in LPDDR4A. HDLCD gets its own DMA pool in LPDDR4B, the FPGA's memory.
+Linux draws into those buffers through the full HPS-to-FPGA bridge. The lightweight
+bridge carries register reads and writes.
 
 ```mermaid
 flowchart LR
-  con["Linux console,<br/>programs using /dev/fb0"] --> bridge["HPS-to-FPGA bridge"] --> fb[("frame buffer<br/>in LPDDR4B")]
-  fb --> vb["video block<br/>in the FPGA"] --> tx["HDMI transmitter<br/>chip, ADV7513"] --> mon["monitor"]
-  ov["device tree overlay"] -. "describes" .-> fb
-  init["de25-hdmi-init,<br/>at boot"] -. "sets up, over I2C" .-> tx
+  drm["Linux DRM/KMS<br/>and fbdev console"] --> bridge["Full bridge"] --> fb[("Display buffers<br/>in LPDDR4B")]
+  drm --> lw["Lightweight bridge"] --> regs["HDLCD registers"]
+  regs --> reader["Video reader"]
+  fb --> reader --> tx["ADV7513"] --> mon["Monitor"]
+  reader -- "vblank" --> drm
+  drm -- "ADV7511 driver over I2C0" --> tx
 ```
 
-| Part | Where it is | What it does |
-|---|---|---|
-| Frame buffer | Start of LPDDR4B | Holds one frame: 1920x1080 pixels, 32 bits per pixel (`x8r8g8b8`) |
-| Video block, `fpga/src/hdmi_scanout.sv` | In the base core (`fpga.rbf`) | Generates the 1080p60 video timing from a 148.5 MHz pixel clock, and reads the frame buffer once per frame. Reads start when the memory controller is ready. |
-| HDMI transmitter, ADV7513 | A chip on the board | Converts the FPGA's parallel RGB, sync and clock signals to HDMI |
-| `de25-hdmi-init` and its systemd unit | `/usr/sbin`, from `de25-nano-fpga-tools` | Configures the transmitter over I2C at every boot; the I2C bus reaches the chip through the FPGA, and the unit runs only when the core's overlay has enabled that bus's controller. The output is always enabled and the monitor's EDID is not read. |
-| Device tree overlay, `fpga.dtbo` | On the card | Describes the bridge window used by the `simple-framebuffer` node. No system RAM is reserved for video. |
-| Kernel | `CONFIG_FB_SIMPLE`, from the config fragment | Provides `/dev/fb0` from that node |
-| Boot menu | `console=tty0` | Puts the text console on the frame buffer |
+The base overlay connects the kernel's HDLCD driver to the ADV7513 transmitter. The
+ADV7511 driver polls for a monitor and reads its EDID. DRM provides the console on
+`/dev/fb0` and lets programs switch buffers on a frame boundary. The display needs
+[the two kernel bridge fixes](kernel/README.md#source).
 
-The frame buffer's address and the resolution are defined in one place, the video block's
-source; the overlay's build takes them from there.
+The first HDLCD core uses a fixed 148.5 MHz pixel clock, 1080p60 timing and packed
+XRGB8888. The video reader takes a new buffer address at vertical blanking and raises
+the interrupt then. Other modes, pitches and pixel layouts advertised by the driver
+can give a wrong picture. The DMA pool address and size come from
+`fpga/src/hdmi_scanout.sv`.
+
+Older cores through base 0.8 describe a single `simple-framebuffer`. The kernel still
+includes simplefb. Only those cores run `de25-hdmi-init.service` to configure the
+transmitter at boot.
 
 ### Fan
 

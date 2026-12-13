@@ -15,7 +15,7 @@
 //     spim1_ss0_n, spim1_ss1_n           design's own; SPI master 1 (spi1) likewise
 // eth0's PTP reference clock (emac_ptp_ref_clk) is the base's: not this file's to drive.
 
-// The 32 FPGA-to-SoC interrupt lines (GIC SPI 49 + bit, level): none used.
+// FPGA-to-SoC interrupt lines 0 to 30 (GIC SPI 49 + bit, level): none used. Bit 31 is reserved for HDLCD.
 assign fpga2hps_interrupts = '0;
 
 // The timestamp hubs' counter input: a running clock and a count of zero.

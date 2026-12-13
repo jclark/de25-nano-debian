@@ -100,14 +100,14 @@
  
  
 -    // Tie off all fabric to HPS interrupts
-+    // Fabric to HPS interrupts (GIC SPI 49 + bit, level). Driven in ext/logic.svh: the base
-+    // ties them all off.
++    // Fabric to HPS interrupts (GIC SPI 49 + bit, level). HDLCD owns bit 31.
++    // Keep the 32-bit hook for existing designs. Bits 30:0 come from ext/logic.svh.
      wire [31:0] fpga2hps_interrupts;
 -    assign fpga2hps_interrupts = '0;
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +197,70 @@
+@@ -157,6 +197,75 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -175,10 +175,15 @@
 +    // file ties them off and does nothing else.
 +`include "ext/logic.svh"
 +
++    wire [9:0]  hdlcd_csr_address;
++    wire [31:0] hdlcd_csr_writedata, hdlcd_csr_readdata, hdlcd_base;
++    wire [3:0]  hdlcd_csr_byteenable, hdlcd_events;
++    wire        hdlcd_csr_read, hdlcd_csr_write, hdlcd_csr_readdatavalid;
++    wire        hdlcd_enable, hdlcd_irq;
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -172,6 +276,20 @@
+@@ -172,6 +281,20 @@
          // HPS reset to the fabric
          .h2f_warm_reset_handshake_reset_req   (h2f_warm_reset_handshake_reset_req),
          .h2f_warm_reset_handshake_reset_ack   (h2f_warm_reset_handshake_reset_ack),
@@ -199,7 +204,15 @@
          // HPS EMIF interface
          .emif_hps_emif_mem_0_mem_cs           (emif_hps_emif_mem_0_mem_cs),
          .emif_hps_emif_mem_0_mem_ca           (emif_hps_emif_mem_0_mem_ca),
-@@ -235,9 +353,285 @@
+@@ -228,16 +351,314 @@
+         .hps_io_gpio41                        (hps_gpio1_io19),
+         //
+         // Interrupts
+-        .f2h_interrupts_irq                   (fpga2hps_interrupts),
++        .f2h_interrupts_irq                   ({hdlcd_irq, fpga2hps_interrupts[30:0]}),
+         //
+         // LEDs, Push Buttons and DIP Switches IOs
+         .user_leds_export                     (fpga_leds),
          .user_switches_export                 (fpga_switches),
          .user_push_buttons_export             (fpga_debounced_buttons),
          //
@@ -370,6 +383,16 @@
 +        .ptp_ref_csr_waitrequest              (ptp_ref_csr_waitrequest),
 +        .ptp_ref_csr_burstcount               (),
 +        .ptp_ref_csr_debugaccess              (),
++        .hdlcd_csr_address                  (hdlcd_csr_address),
++        .hdlcd_csr_read                     (hdlcd_csr_read),
++        .hdlcd_csr_write                    (hdlcd_csr_write),
++        .hdlcd_csr_writedata                (hdlcd_csr_writedata),
++        .hdlcd_csr_byteenable               (hdlcd_csr_byteenable),
++        .hdlcd_csr_readdata                 (hdlcd_csr_readdata),
++        .hdlcd_csr_readdatavalid            (hdlcd_csr_readdatavalid),
++        .hdlcd_csr_waitrequest              (1'b0),
++        .hdlcd_csr_burstcount               (),
++        .hdlcd_csr_debugaccess              (),
 +        // EMAC1: routed to the FPGA only so that the SoC offers the hubs' counter input; no
 +        // PHY. The SoC's manual wants its receive and transmit clocks running before it
 +        // leaves reset: it gets the system clock. Its MDIO is looped back (idle high), so
@@ -408,7 +431,19 @@
 +        .hdmi_mem_byteenable                  ({32{1'b1}})
 +    );
 +
++    hdlcd_regs u_hdlcd_regs (
++        .clk(sys_clk_100), .reset_n(sys_clk_100_reset_n),
++        .address(hdlcd_csr_address), .byteenable(hdlcd_csr_byteenable),
++        .read(hdlcd_csr_read), .write(hdlcd_csr_write),
++        .writedata(hdlcd_csr_writedata), .readdata(hdlcd_csr_readdata),
++        .readdatavalid(hdlcd_csr_readdatavalid),
++        .events(hdlcd_events), .enable(hdlcd_enable), .fb_base(hdlcd_base), .irq(hdlcd_irq)
++    );
++
 +    hdmi_scanout u_hdmi_scanout (
++        .enable            (hdlcd_enable),
++        .fb_base           (hdlcd_base),
++        .events            (hdlcd_events),
 +        .mem_clk           (sys_clk_100),
 +        .mem_reset_n       (video_reset_n),
 +        .mem_address       (hdmi_mem_address),
@@ -521,7 +556,7 @@
  
  
  #============================================================
-@@ -304,12 +291,220 @@
+@@ -304,13 +291,222 @@
  set_global_assignment -name BOARD default
  set_global_assignment -name PWRMGT_VOLTAGE_OUTPUT_FORMAT "LINEAR FORMAT"
  set_global_assignment -name PWRMGT_LINEAR_FORMAT_N "-12"
@@ -661,7 +696,9 @@
 +set_location_assignment PIN_CP1 -to hdmi_tx_d[22]
 +set_location_assignment PIN_CU2 -to hdmi_tx_d[23]
 +set_global_assignment -name SYSTEMVERILOG_FILE src/hdmi_scanout.sv
++set_global_assignment -name SYSTEMVERILOG_FILE src/hdlcd_regs.sv
  set_global_assignment -name IP_FILE ip/fabric_subsys/ptp_ref_bridge.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/hdlcd_bridge.ip
  set_global_assignment -name IP_FILE ip/baseline_top/ptp_ref_refclk.ip
 +set_global_assignment -name SDC_FILE ptp_refclk_in.sdc
  set_global_assignment -name IP_FILE ip/baseline_top/ptp_ref_pll.ip
@@ -744,7 +781,7 @@
 +set_instance_assignment -name IO_STANDARD "1.1-V" -to ddrb_oct_0_oct_rzqin
 --- a/baseline_a55.sdc
 +++ b/baseline_a55.sdc
-@@ -25,4 +25,19 @@
+@@ -25,4 +25,20 @@
  
  # Use -no_synchronizer for the following intra-clock false paths
  set_false_path -no_synchronizer -from [get_registers {*|u_clks_and_rsts|clks_and_rsts|fpga_reset_n_sync|dreg[1]}] -to [get_registers {*|altera_reset_synchronizer_int_chain[1]}]
@@ -758,6 +795,7 @@
 +set_false_path -to [get_registers {*u_hdmi_scanout|rgray_m1[*]}]
 +set_false_path -to [get_registers {*u_hdmi_scanout|wgray_p1[*]}]
 +set_false_path -to [get_registers {*u_hdmi_scanout|flush_m1}]
++set_false_path -to [get_registers {*u_hdmi_scanout|miss_m1}]
 +set_false_path -to [get_registers {*u_hdmi_scanout|pix_rst_sr[*]}]
 +set_false_path -to [get_registers {*u_hdmi_scanout|ack_p1}]
 +# The FIFO word is written on the memory clock and read by the pixel side when it is stable. Cut

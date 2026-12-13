@@ -46,7 +46,7 @@ What the base core gives Linux:
 | JP1 pin 8 TX, pin 10 RX | UART0, `/dev/ttyS1` |
 | JP1 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC0, `i2c@10c02a00`) |
 | JP2 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC1, `i2c@10c02b00`) |
-| the board's I2C bus with the fan controller and the HDMI transmitter | I2C bus 0: the fan controller gets its kernel driver (`amc6821`); the HDMI transmitter is set up by a script |
+| the board's I2C bus with the fan controller and the HDMI transmitter | I2C bus 0: the fan controller gets its kernel driver (`amc6821`); the ADV7511 driver handles the HDMI transmitter |
 | HDMI socket | 1920x1080, 60 Hz video from LPDDR4B |
 | user LEDs 0 to 2 (they light on a low level) | diagnostics: 0 pixel clock PLL locked, 1 PLL lost lock since load, 2 the video block ran out of data in the last half second. Healthy: LED 0 off, 1 and 2 on. |
 
@@ -102,10 +102,11 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `tcl/sys_pll.tcl` | Sets the system PLL's reference to the 50 MHz the board gives it (Altera's port of the design left it at 100 MHz, so the "100 MHz" system clock ran at 50 MHz) |
 | `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and an Avalon read port for the video block |
 | `tcl/lpddr4b.tcl` | Configures the FPGA memory controller and connects the full HPS-to-FPGA bridge and the video reader to it |
-| `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The registers of eth0's PTP clock controller (behind the lightweight bridge at 0x20010100), and its PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
+| `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The lightweight bridge registers for HDLCD and eth0's PTP clock controller, and the PTP PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
 | `tcl/no_niosv_fabric.tcl`, `tcl/no_niosv_base.tcl` | Remove Altera's Nios V processor and on-chip test memory. Export the full HPS-to-FPGA bridge to the memory controller. The top level ties off the unused FPGA-to-HPS and FPGA-to-SDRAM ports. |
 | `top-level.patch` | The changes to the four files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints, and the makefile fragment that built the Nios V's firmware |
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
+| `src/hdlcd_regs.sv` | HDLCD registers and interrupt on the lightweight bridge |
 | `src/hdmi_scanout.sv` | The video block: generates the 1080p60 video timing and reads the frame buffer from LPDDR4B. Its header comment describes it. |
 | `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives eth0 its output. Its header comment describes it and its registers. |
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
@@ -179,6 +180,8 @@ places, and a derived design's files take the place of the base's.
   `connections.svh` can use what it declares. Implicit wires are switched off: declare
   everything. It must drive five signals, which the base's file ties off:
   `fpga2hps_interrupts[31:0]`, the FPGA-to-SoC interrupt lines (GIC SPI 49 + bit, level);
+  **use bits 0 to 30 only**. Since base 0.9, HDLCD drives line 31 (GIC SPI 80).
+  The hook still takes 32 bits and ignores the highest one. The other signals are
   `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input; and `spim0_miso`
   and `spim1_miso`, the data inputs of the SoC's two SPI masters (held high when not
   used). Before
@@ -306,11 +309,30 @@ a design in another repository. A derived build produces `fpga.rbf` and `fpga.dt
 HPS image. Its overlay is the base's with the design's fragments added, and names the core,
 so that `de25-fpga` on the board can tell which core is running.
 
+### HDLCD
+
+The register block occupies 0x20010400 to 0x200107ff on the lightweight bridge.
+Its offsets follow `drivers/gpu/drm/arm/hdlcd_regs.h` in Linux. COMMAND bit 0
+starts and stops the raster. A stop drains outstanding reads, including a request
+held off by the memory controller. The next start begins in vertical blanking.
+
+The reader latches FB_BASE at the end of the previous frame's reads during vertical
+blanking. It raises the vblank interrupt at that point. A base that is not 32-byte
+aligned or would take the frame outside the DMA pool gives a black frame and a bus
+error. The four interrupt bits are DMA end, bus error, vblank and underrun, low bit
+first. New events take precedence over a simultaneous write of one to clear.
+Enabling vblank discards a stale masked edge.
+
+Timing, pitch and pixel format registers read back the values written. For this
+first board test the hardware still uses 1080p60 with packed XRGB8888 pixels.
+Select that mode even if the monitor advertises 1080p50 at the same clock rate.
+The kernel must have the [HDLCD fixes](../kernel/README.md#source).
+
 ### The video block when the memory is busy
 
 The video block reads about 500 MB/s from LPDDR4B, the FPGA's own 1 GiB chip. Linux
-accesses the same chip through the first window of the full HPS-to-FPGA bridge. The frame
-buffer starts at the beginning of that window. The video reader uses the low 30 address
+accesses the same chip through the first window of the full HPS-to-FPGA bridge. The DMA pool
+starts at the beginning of that window. The video reader uses the low 30 address
 bits as a byte offset into the chip. Its port takes addresses in 32-byte words.
 
 `tcl/lpddr4b.tcl` reproduces the settings of Terasic's revision B demonstration
@@ -440,7 +462,7 @@ Check the result:
 - `out/fpga/base/fpga.rbf` is about 1.9 MB, `hps.rpd` about 2.5 MB, `hps.jic` about 16.8 MB.
 - The compile's log ends its timing analysis with `Timing requirements were met`.
 - On the board (stage 2, with the base core selected): U-Boot prints
-  `FPGA reconfiguration OK!`; Linux has `/dev/ttyS1`, a `simple-framebuffer` line in `dmesg`,
+  `FPGA reconfiguration OK!`; Linux has `/dev/ttyS1`, an HDLCD device in `/sys/class/drm`,
   and the fan slows from its loud power-on speed.
 
 ### eth0's PTP clock controller: simulation and formal checks
@@ -469,7 +491,9 @@ statement reached. Change the controller only with both passing.
 fpga/sim/run.sh
 ```
 
-Icarus Verilog runs locally if installed, otherwise in a small container. It checks the
+Icarus Verilog runs locally if installed, otherwise in a small container. It checks
+register reads, byte writes, masking and acknowledgement. It changes the buffer address
+partway through a line and checks that the switch waits for the next frame. It checks the
 raster against CEA-861, the position of every pixel, and the memory requests, with options for
 a slow, stalled or bursty memory (see the top of `sim/tb_hdmi_scanout.sv`). A good run ends
 with `RESULT: raster errors 0, memory errors 0, wrong pixels 0, ...`. Change the video block
@@ -488,7 +512,7 @@ raster and FIFO, `reader` proves that every burst stays inside both the frame an
 the next address advances by one burst, and a stalled request stays put. The memory
 can reset at any time and the pixel side can request a restart or report any FIFO
 position. `memcover` reaches the first read, a stalled second read and a return to the
-first address after a reset interrupts a request.
+first address after a reset interrupts a request, a new buffer and an invalid address.
 
 `lean/Scanout.lean` proves the address calculation separately. For any aligned frame
 that fits the bridge window, the bit slice in the reader gives the starting word,
@@ -527,17 +551,17 @@ two-clock checks passed with clocks that never ran. Change the video block only 
 
 ### HDMI pin timing
 
-The HDMI transmitter (ADV7513) samples the pixel data on a clock from the FPGA. The set-up
-script on the board, `de25-hdmi-init`, sets a clock delay of -800 ps in the chip, measured
-on one board with this design. After a build whose HDMI pin timing has moved, look again:
+The HDMI transmitter (ADV7513) samples the pixel data on a clock from the FPGA. The overlay
+sets `adi,clock-delay` to −800 ps, measured on one board. Check the HDMI timing
+after a new fit.
 
 ```
 cd work/fpga/base/agilex5-ed-hps-baseline/terasic-de25-nano-devkit/baseline-a55
 ../../../../../../fpga/q quartus_sta -t io.tcl        # writes io_setup*.rpt, io_hold*.rpt
 ```
 
-and on the board, with a monitor connected, `tools/hdmi-test.py sweep` steps through the
-chip's eight delay settings.
+Use `tools/hdmi-capture-test.py BOARD check` for the picture. The I2C delay sweep is
+for older cores only. The driver owns the transmitter on HDLCD cores.
 
 ### The overlay alone
 
@@ -547,5 +571,5 @@ fpga/overlay/build.sh
 
 It needs only `dtc`. It fills the frame buffer's address and size into the template from
 `src/hdmi_scanout.sv`, adds the core's name, and compiles it. The overlay refers to the
-kernel's device tree by label (`&uart0`, `&gmac0`, `&i2c0`, `&i2c2`, `&i2c3`, `&spi0`,
-`&spi1`), which is why Task K builds that tree with symbols.
+kernel's device tree by label (`&uart0`, `&gmac0`, `&i2c0`, `&i2c2`, `&i2c3`, `&soc`,
+`&intc`), which is why Task K builds that tree with symbols.

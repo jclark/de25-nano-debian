@@ -87,7 +87,7 @@ them on the machine, Docker: the packages are then made in the container of Task
 | `fpga-tools/man/` | Its man page |
 | `fpga-tools/test.sh` | A test of the command off the board, against a made-up card and a file standing in for the flash |
 | `fpga-tools/60-de25-fan.rules`, `de25-fan-curve`, `de25-fan.default` | The fan curve: udev rule, script, settings (`/etc/default/de25-fan`) |
-| `fpga-tools/de25-hdmi-init`, `de25-hdmi-init.service` | The HDMI transmitter's set-up |
+| `fpga-tools/de25-hdmi-init`, `de25-hdmi-init.service` | HDMI set-up for older cores with a simple frame buffer. HDLCD cores use the kernel's ADV7511 driver. |
 | `boot/boot.cmd` | The U-Boot script, wrapped into `boot.scr` |
 | `boot/dtb-link` | The device tree where `boot.scr` looks for it, for older kernels |
 | `archive-keyring/de25-nano-archive.asc`, `de25-nano.sources` | The APT archive's public key and its APT source |

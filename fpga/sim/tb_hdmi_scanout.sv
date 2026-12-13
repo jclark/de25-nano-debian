@@ -62,7 +62,21 @@ module tb;
     wire  [23:0]  vid_d;
     wire          vid_de, vid_hs, vid_vs, dbg_bad;
 
+    logic enable = 1;
+    logic [31:0] base;
+    wire [3:0] events;
+    localparam int GAP = 1 << 18;    // 8 MiB between two DMA buffers
+    initial base = dut.FB_BASE;
+
+
+    int vblanks = 0;
+    always @(posedge mem_clk) if (events[2]) begin
+        if (vid_de || events[1]) $fatal(1, "bad vblank or buffer address");
+        vblanks++;
+    end
+
     hdmi_scanout #(.AW(FIFO_AW)) dut (
+        .enable(enable), .fb_base(base), .events(events),
         .mem_clk(mem_clk), .mem_reset_n(mem_reset_n),
         .mem_address(mem_address), .mem_burstcount(mem_burstcount), .mem_read(mem_read),
         .mem_readdata(mem_readdata), .mem_readdatavalid(mem_readdatavalid),
@@ -80,6 +94,7 @@ module tb;
     int          lat = 0;                // clocks before the head burst may start answering
     longint      bursts = 0, words = 0;
     int          mem_errors = 0;
+    wire [26:0] bank = vblanks[0] ? FB_WORD0 : FB_WORD0 + 27'(GAP);
     logic [26:0] expect_addr = FB_WORD0;
     int          frame_words_req = 0;
     longint      waited = 0;              // clocks a request was held off by waitrequest
@@ -111,15 +126,15 @@ module tb;
             if (mem_burstcount != 5'd16) begin
                 mem_errors++; if (mem_errors < 10) $display("MEM ERROR: burstcount %0d", mem_burstcount);
             end
-            if (mem_address < FB_WORD0 || mem_address + 16 > FB_WORD0 + FRAME_WORDS) begin
+            if (mem_address < bank || mem_address + 16 > bank + FRAME_WORDS) begin
                 mem_errors++; if (mem_errors < 10) $display("MEM ERROR: burst at word %h is outside the frame", mem_address);
             end
-            if (stall != 0 && frame_starts == 2 && mem_address == FB_WORD0 + FRAME_WORDS - 16 && stall_cnt == 0) begin
+            if (stall != 0 && frame_starts == 2 && mem_address == bank + FRAME_WORDS - 16 && stall_cnt == 0) begin
                 stall_cnt = stall * 100;                   // 100 memory clocks a microsecond
                 $display("memory model: stalling for %0d us at the last burst of frame %0d", stall, frame_starts);
             end
             if (bstall != 0 && stall_cnt == 0 && (rng[31:16] % 270) == 0) stall_cnt = bstall * 100;
-            if (mem_address == FB_WORD0) begin
+            if (mem_address == bank) begin
                 frame_starts++;
                 if (frame_words_req != 0 && frame_words_req != FRAME_WORDS) begin
                     mem_errors++; if (mem_errors < 10) $display("MEM ERROR: previous frame requested %0d words, not %0d", frame_words_req, FRAME_WORDS);
@@ -167,6 +182,10 @@ module tb;
     logic   first_de_of_frame = 0;
     int     ln;
     logic [23:0] want;
+    // Flip partway through a line. Every remaining pixel must use the old buffer.
+    always @(negedge pix_clk)
+        if (vid_de && x == 100 && line_no == 123)
+            base = dut.FB_BASE + (frame_no % 2) * GAP * 32;
 
     task automatic ras(input string what, input longint got, input longint want);
         if (got != want) begin
@@ -237,7 +256,7 @@ module tb;
         if (vs_rise_t >= 0) begin
             if (vid_de) begin
                 ln = (vid_de && !de_q) ? line_no + 1 : line_no;
-                want = 24'(ln * HA + x);
+                want = 24'(ln * HA + x + ((frame_no - 1) % 2) * GAP * 8);
                 if (vid_d === want) good_px++;
                 else if (vid_d === 24'h0) black_px++;
                 else begin
@@ -330,6 +349,8 @@ module tb;
                 (ras_errors || mem_errors || wrong_total || blank_total ||
                  (!stall && !bstall && black_total)))
                 $fatal(1, "scan-out mismatch");
+            if (!relock && !memreset && !stall && !bstall && vblanks != frame_no)
+                $fatal(1, "expected one vblank per frame, got %0d for %0d", vblanks, frame_no);
             $finish;
         end
     end

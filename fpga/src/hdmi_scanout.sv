@@ -2,7 +2,7 @@
 // FPGA's LPDDR4B on the board's ADV7513 HDMI transmitter.
 //
 // Frame buffer: 1920 x 1080 pixels, 4 bytes each (x8r8g8b8: blue in the lowest byte), rows top to
-// bottom with no padding, at byte address FB_BASE as seen by Linux. The low 30 bits are the
+// bottom with no padding, in the pool starting at FB_BASE as seen by Linux. The low 30 bits are the
 // byte offset within LPDDR4B, behind the full HPS-to-FPGA bridge. Reads use an Avalon
 // memory-mapped port with 256-bit data (8 pixels a word), in bursts of 16 words.
 //
@@ -10,10 +10,10 @@
 // one frame at a time; the pixel side empties it. In every vertical blanking interval the two
 // sides restart by a handshake: the pixel side raises "flush"; the reader stops asking, lets
 // outstanding reads finish, resets its write pointer and answers "ack"; the pixel side then
-// resets its read pointer and drops "flush"; the reader starts the next frame from FB_BASE.
+// resets its read pointer and drops "flush"; the reader starts the next frame at the latched address.
 // So a frame that ran short of data cannot disturb the next one. If the answer comes too late
 // in the blanking for the FIFO to fill, the next frame is black and the restart happens in the
-// blanking after it. The raster never stops.
+// blanking after it. COMMAND stops the raster.
 //
 // Running short of data: a word (8 pixels) that is not in the FIFO when its first pixel is due
 // is shown black, all 8 pixels, and counted as late. Late words are thrown away as they arrive,
@@ -35,10 +35,13 @@
 // frame's handshake starts afresh. (Formal checks of a small version on two free-running
 // clocks, December 2026; not kept in the repository.)
 //
-// No registers: the output is whatever is in memory at FB_BASE.
+// The memory and HDLCD registers use the same clock. Latch the programmed address and
+// signal vblank together, after draining the previous frame, before fetching the next.
+// COMMAND resets only the raster. Even on disable, finish any pending Avalon transfer.
 
 module hdmi_scanout #(
     parameter logic [31:0] FB_BASE = 32'h4000_0000,
+    parameter int          FB_SIZE = 67108864,     // bytes in the DMA pool
     parameter int          AW      = 12,           // FIFO of 2**AW words
     // The raster: 1920x1080 at 60 Hz (CEA-861 format 16), both syncs positive. Parameters only
     // so that the formal checks (formal/hdmi_scanout_fv.sv) can use a small one: H_ACTIVE must
@@ -53,6 +56,9 @@ module hdmi_scanout #(
     // memory side
     input  logic         mem_clk,
     input  logic         mem_reset_n,
+    input  logic         enable,
+    input  logic [31:0]  fb_base,
+    output logic [3:0]   events,
     output logic [26:0]  mem_address,      // in 32-byte words
     output logic [4:0]   mem_burstcount,
     output logic         mem_read,
@@ -111,7 +117,22 @@ module hdmi_scanout #(
     end
 
     wire burst_accepted = mem_read && !mem_waitrequest;
-    wire running = armed && !flush_m2;
+    wire running = enable && armed && !flush_m2;
+    wire valid_base = fb_base >= FB_BASE && fb_base <= FB_BASE + FB_SIZE - FRAME_WORDS * 32
+                    && fb_base[4:0] == 0;
+    wire latch_frame = enable && flush_m2 && flush_m3 && !flush_ack && !armed &&
+                       !mem_read && outstanding == 0 && !mem_readdatavalid;
+    wire dma_end = running && mem_readdatavalid && outstanding == 1 && !mem_read && words_left == 0;
+
+    // The pixel side holds ran_out until restart. Report the first miss once.
+    logic ran_out, miss_m1, miss_m2, miss_m3;
+    always_ff @(posedge mem_clk) begin
+        miss_m1 <= ran_out;
+        miss_m2 <= miss_m1;
+        miss_m3 <= miss_m2;
+    end
+    assign events = mem_reset_n && enable ?
+        {miss_m2 && !miss_m3, latch_frame, latch_frame && !valid_base, dma_end} : '0;
     assign fifo_wr = mem_readdatavalid && running;
 
     always_ff @(posedge mem_clk) begin
@@ -136,16 +157,16 @@ module hdmi_scanout #(
                 wgray <= (wbin + 1'b1) ^ ((wbin + 1'b1) >> 1);
             end
 
-            if (flush_m2 && !flush_m3) begin
+            if (!enable || (flush_m2 && !flush_m3)) begin
                 // a flush begins: the frame is over, whatever state it was in
                 armed <= 1'b0; flush_ack <= 1'b0;
             end else if (flush_m2) begin
                 // let reads in flight finish, however long they take, then reset for the next
                 // frame and tell the pixel side
-                if (!flush_ack && !armed && !mem_read && outstanding == 0 && !mem_readdatavalid) begin
+                if (latch_frame) begin
                     wbin <= '0; wgray <= '0;
-                    next_addr  <= {2'b00, FB_BASE[29:5]};
-                    words_left <= 19'(FRAME_WORDS);
+                    next_addr  <= {2'b00, fb_base[29:5]};
+                    words_left <= valid_base ? 19'(FRAME_WORDS) : '0;
                     flush_ack  <= 1'b1;
                 end
             end else if (flush_ack) begin
@@ -170,8 +191,9 @@ module hdmi_scanout #(
     // ---------------------------------------------------------------- pixel side (pix_clk)
     logic        pix_rst;
     logic [2:0]  pix_rst_sr;
-    always_ff @(posedge pix_clk or negedge pix_pll_locked) begin
-        if (!pix_pll_locked) pix_rst_sr <= 3'b111;
+    wire pix_run = pix_pll_locked && enable;
+    always_ff @(posedge pix_clk or negedge pix_run) begin
+        if (!pix_run) pix_rst_sr <= 3'b111;
         else                 pix_rst_sr <= {pix_rst_sr[1:0], 1'b0};
     end
     assign pix_rst = pix_rst_sr[2];
@@ -181,7 +203,6 @@ module hdmi_scanout #(
     logic [2:0]  px;                    // pixel within the 256-bit word
     logic        bad;                   // no frame is being shown: from the flush to the restart
     logic        word_ok;               // the word of the current 8 pixels is being shown
-    logic        ran_out;               // a word of this frame came too late and was shown black
     logic [18:0] late;                  // words of this frame still to be thrown away: they were
                                         // not there when they were due
     logic        none_late;             // late == 0

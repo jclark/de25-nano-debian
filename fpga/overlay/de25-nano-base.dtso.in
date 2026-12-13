@@ -67,21 +67,86 @@
 	status = "okay";
 };
 
-/*
- * HDMI. The full HPS-to-FPGA bridge maps LPDDR4B into the CPU's address
- * space. The frame buffer is outside system RAM, so no reservation is needed.
- */
-&{/chosen} {
+/* Dedicated DMA pool in the FPGA's LPDDR4B, outside system RAM. */
+&{/reserved-memory} {
 	#address-cells = <2>;
 	#size-cells = <2>;
-	ranges;
 
-	framebuffer@@FB_UNIT@ {
-		compatible = "simple-framebuffer";
-		reg = <0x0 @FB_BASE@ 0x0 @FB_SIZE@>;
-		width = <@FB_WIDTH@>;
-		height = <@FB_HEIGHT@>;
-		stride = <@FB_STRIDE@>;
-		format = "x8r8g8b8";
+	video_pool: dma-pool@@FB_UNIT@ {
+		compatible = "shared-dma-pool";
+		reg = <0 @FB_BASE@ 0 @FB_SIZE@>;
+		no-map;
+	};
+};
+
+&{/} {
+	hdmi_pixel: hdmi-pixel-clock {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <148500000>;
+	};
+
+	hdmi_1v8: regulator-hdmi-1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "hdmi-1v8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+	};
+
+	hdmi_3v3: regulator-hdmi-3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "hdmi-3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+};
+
+&soc {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	hdlcd@20010400 {
+		compatible = "arm,hdlcd";
+		reg = <0x20010400 0x400>;
+		interrupt-parent = <&intc>;
+		interrupts = <0 80 4>; /* FPGA interrupt 31, level high */
+		clocks = <&hdmi_pixel>;
+		clock-names = "pxlclk";
+		memory-region = <&video_pool>;
+
+		port {
+			hdlcd_out: endpoint {
+				remote-endpoint = <&adv7513_in>;
+			};
+		};
+	};
+};
+
+&i2c0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	hdmi@39 {
+		compatible = "adi,adv7513";
+		reg = <0x39>;
+		avdd-supply = <&hdmi_1v8>;
+		dvdd-supply = <&hdmi_1v8>;
+		pvdd-supply = <&hdmi_1v8>;
+		bgvdd-supply = <&hdmi_1v8>;
+		dvdd-3v-supply = <&hdmi_3v3>;
+		adi,input-depth = <8>;
+		adi,input-colorspace = "rgb";
+		adi,input-clock = "1x";
+		adi,clock-delay = <(-800)>;
+
+		ports {
+			port {
+				adv7513_in: endpoint {
+					remote-endpoint = <&hdlcd_out>;
+				};
+			};
+		};
 	};
 };

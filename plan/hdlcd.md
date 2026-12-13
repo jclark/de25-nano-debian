@@ -3,7 +3,8 @@
 Stage one combines steps 1 and 2 in one core. Linux and the 1080p60 reader share
 LPDDR4B through the full bridge and the memory controller. The board tests are described
 in [the FPGA notes](../fpga/README.md#the-video-block-when-the-memory-is-busy).
-Stage two starts at step 3 below.
+Stage two starts at step 3 below. The first HDLCD implementation covers steps 3 and 4.
+Step 5 follows a board test of the fixed raster.
 
 The alternative to both is to keep the frame buffer in the SoC's memory, for which
 [rgb888.md](rgb888.md) is the one improvement on offer. This plan does not build on RGB888.
@@ -31,7 +32,7 @@ The alternative to both is to keep the frame buffer in the SoC's memory, for whi
   be counted on. In the FPGA's memory the format does not matter.
 - Stage one frees the 8 MiB previously reserved in system RAM. Stage two can allocate
   multiple display buffers in LPDDR4B for page flipping.
-- The I2C set-up script and its systemd unit go away.
+- Only older cores with a simple frame buffer run the I2C set-up unit.
 
 ## What is known
 
@@ -178,7 +179,7 @@ Stage two, HDLCD:
    overlay gets the `arm,hdlcd` node with its memory region at the bridge's window, a fixed
    148.5 MHz clock, and the transmitter's node, in place of the `simple-framebuffer`. That
    gives DRM, EDID, monitor detection and changing buffers without tearing at 1080p, and
-   removes the script. **Stop here and try it on a board.**
+   skips the legacy set-up script. **Stop here and try it on a board.**
 5. Timing from the registers and the reader a line at a time: the timing registers, the
    polarities, pitch and alignment, so that the block does what the driver's registers say
    and not only what 1080p60 happens to need.

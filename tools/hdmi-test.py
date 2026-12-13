@@ -4,7 +4,7 @@
 #   hdmi-test.py sweep [SECS]  step the ADV7513 clock delay (0xBA) through its 8 settings, SECS each
 #   hdmi-test.py move [SECS] [RATE]   a bar moving across the ramps, RATE redraws a second
 #                              (default: as fast as possible, a heavy load on the memory)
-import mmap, struct, subprocess, sys, time
+import mmap, os, struct, subprocess, sys, time
 W, H = 1920, 1080
 def px(c): return struct.pack('<I', c)
 def row_of(f): return b''.join(px(f(x)) for x in range(W))
@@ -59,6 +59,8 @@ def i2c(reg, val=None):
     if val is None: return subprocess.run(['i2cget', '-y', BUS, '0x39', hex(reg)], capture_output=True, text=True).stdout.strip()
     subprocess.run(['i2cset', '-y', BUS, '0x39', hex(reg), hex(val)], check=True)
 mode = sys.argv[1] if len(sys.argv) > 1 else 'pattern'
+if mode == 'sweep' and os.path.exists('/sys/firmware/devicetree/base/soc@0/hdlcd@20010400'):
+    sys.exit('HDLCD uses the kernel driver. Set adi,clock-delay in the overlay for each test boot.')
 m = fb()
 try: open('/sys/class/graphics/fbcon/cursor_blink', 'w').write('0')
 except Exception: pass

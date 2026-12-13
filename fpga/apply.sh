@@ -93,9 +93,9 @@ qs baseline_top.qsys  "$here/tcl/lpddr4b.tcl"
 
 # 2. The added files.
 mkdir -p src sim ext
-cp "$here/src/hdmi_scanout.sv" "$here/src/ptp_refclk.sv" src/
+cp "$here/src/hdlcd_regs.sv" "$here/src/hdmi_scanout.sv" "$here/src/ptp_refclk.sv" src/
 cp "$here/constraints/hdmi_io.sdc" "$here/constraints/ptp_refclk_in.sdc" "$here/constraints/ptp_refclk.sdc" .
-cp "$here/sim/tb_hdmi_scanout.sv" "$here/sim/run.sh" "$here/sim/Dockerfile" sim/
+cp "$here/sim/tb_hdlcd_regs.sv" "$here/sim/tb_hdmi_scanout.sv" "$here/sim/run.sh" "$here/sim/Dockerfile" sim/
 cp "$here/reports/io.tcl" "$here/reports/fp.tcl" "$here/reports/ds.tcl" .
 cp "$here/ext/ports.svh" "$here/ext/connections.svh" "$here/ext/logic.svh" ext/
 

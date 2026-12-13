@@ -28,7 +28,10 @@ has "apt has the project's archive as a source" 'jclark.github.io/de25-nano-debi
     sudo apt-get update --print-uris
 run "the man page is there" man -w de25-fpga
 has "de25-hdmi-init.service is enabled" 'enabled' systemctl is-enabled de25-hdmi-init.service
-has "and was skipped: no core has enabled its I2C controller" 'ConditionResult=no' systemctl show -p ConditionResult de25-hdmi-init.service
+has "legacy HDMI setup was skipped without a simple framebuffer" 'ConditionResult=no' systemctl show -p ConditionResult de25-hdmi-init.service
+for driver in hdlcd adv7511 simplefb; do
+    has "$driver is built into the kernel" "/$driver\.ko$" cat "/lib/modules/$KREL/modules.builtin"
+done
 no "Linux has no flash, as on a factory board" test -e /dev/mtd0
 has "status: no access to the flash" 'Flash: factory contents' sudo de25-fpga status
 has "status: the card has the U-Boot package's U-Boot" 'U-Boot on the SD card: de25-nano-u-boot .*, as installed' sudo de25-fpga status

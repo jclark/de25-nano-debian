@@ -206,7 +206,8 @@ and in stage 2 also:
 sudo de25-fpga status           # the flash holding the HPS image of de25-nano-hps-image-base,
                                 # the core base selected and running
 ls /dev/ttyS1                   # UART0 on the header
-sudo dmesg | grep simple-framebuffer
+sudo dmesg | grep -i hdlcd
+cat /sys/class/drm/card*-HDMI-A-*/status     # connected with a monitor attached
 cat /sys/class/hwmon/hwmon*/name | grep amc6821    # the fan controller
 ```
 

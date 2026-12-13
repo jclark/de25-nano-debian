@@ -1,5 +1,7 @@
 [Unit]
-Description=Set up the DE25-Nano HDMI transmitter (ADV7513) for the FPGA scan-out
+Description=Set up the DE25-Nano HDMI transmitter for an older simplefb core
+# With HDLCD the kernel owns the ADV7513, even before its driver has bound.
+ConditionPathExistsGlob=/sys/firmware/devicetree/base/chosen/framebuffer@*
 # The SoC's I2C0 controller, which reaches the transmitter through the core image; the
 # overlay of a core that connects it enables the controller. Its bus has no fixed number.
 ConditionPathExistsGlob=/sys/bus/platform/devices/10c02800.i2c/i2c-*

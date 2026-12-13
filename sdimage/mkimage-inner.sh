@@ -68,7 +68,7 @@ cat "$menu"
 # de25-nano-fpga-tools: de25-fpga, and what a core needs in Linux: the fan
 # curve's udev rule, script and settings, and the HDMI transmitter's script and unit. Those do
 # nothing without a core: the udev rule waits for the fan controller, and the HDMI unit has a
-# condition on the I2C bus that the overlay enables.
+# condition on both the I2C bus and the older simple-framebuffer node.
 # de25-nano-u-boot: u-boot.itb and boot.scr, which step 5 also puts on the FAT partition.
 # de25-nano-hps-image-<name>: the HPS image for the flash.
 # de25-nano-core-<name>: a core image and its overlay.

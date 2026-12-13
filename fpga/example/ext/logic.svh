@@ -2,7 +2,7 @@
 // square wave of 1 Hz on JP1 pin 31. This file takes the place of the base's ext/logic.svh,
 // so it also drives the five signals that file drives.
 
-// The 32 FPGA-to-SoC interrupt lines: none used.
+// FPGA-to-SoC interrupt lines 0 to 30: none used. Bit 31 is reserved for HDLCD.
 assign fpga2hps_interrupts = '0;
 
 // The timestamp hubs' counter input: a running clock and a count of zero.

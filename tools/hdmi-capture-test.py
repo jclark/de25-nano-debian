@@ -24,6 +24,9 @@
 # When nothing is capturing, the device turns its HDMI input off and then shows colour bars
 # for the first frames: SKIP frames are thrown away at the start of every capture.
 import argparse, random, subprocess, sys, time
+from contextlib import contextmanager
+from queue import Empty, Queue
+from threading import Thread
 
 W, H = 1920, 1080
 FRAME = W * H * 2                     # YUYV
@@ -33,7 +36,6 @@ NX, NY = W // BW, H // BH
 COEF = (0.299, 0.587, 0.114)
 WIRES = [(ch, bit) for ch in range(3) for bit in range(8)]
 DELAYS = ['-1.2', '-0.8', '-0.4', '0', '+0.4', '+0.8', '+1.2', '+1.6']    # ns, register 0xBA bits 7:5
-SAVED = '/tmp/hdmi-capture-test-fb.raw'
 
 # Run on the board by soak --load: three processes copying 48 MB over and over, and this one
 # writing the frame buffer's own contents back into it, so the picture does not change.
@@ -71,10 +73,19 @@ class Board:
         if r.returncode: sys.exit('on the board, "%s" failed: %s' % (cmd, r.stderr.decode().strip()))
         return r.stdout.decode().strip()
     def save(self):
+        # HDLCD polls for a connected monitor. Give it a poll interval after capture starts.
+        self.run('for i in $(seq 1 20); do test ! -e /dev/fb0 || exit 0; sleep 1; done; '
+                 'echo "no /dev/fb0 after 20 seconds" >&2; exit 1')
         self.blink = self.run('cat /sys/class/graphics/fbcon/cursor_blink')
-        self.run('sudo -n head -c %d /dev/fb0 > %s && echo 0 | sudo -n tee /sys/class/graphics/fbcon/cursor_blink' % (W * H * 4, SAVED))
+        self.saved = self.run('mktemp -d /var/tmp/hdmi-capture.XXXXXXXX') + '/fb'
+        self.run('sudo -n head -c %d /dev/fb0 > %s && echo 0 | sudo -n tee /sys/class/graphics/fbcon/cursor_blink'
+                 % (W * H * 4, self.saved))
     def restore(self):
-        self.run('sudo -n cp %s /dev/fb0; rm -f %s; echo %s | sudo -n tee /sys/class/graphics/fbcon/cursor_blink' % (SAVED, SAVED, self.blink))
+        try:
+            self.run('sudo -n cp %s /dev/fb0 && rm -f %s && rmdir %s'
+                     % (self.saved, self.saved, self.saved.rsplit('/', 1)[0]))
+        finally:
+            self.run('echo %s | sudo -n tee /sys/class/graphics/fbcon/cursor_blink' % self.blink)
     def show(self, pic): self.run('sudo -n tee /dev/fb0 >/dev/null', pic)
     def delay(self, val=None):
         # The transmitter is on the SoC's I2C0 controller; bus numbers are given out in the
@@ -89,22 +100,50 @@ def setup(dev):
                         '--set-ctrl=brightness=0,contrast=128,saturation=128,hue=0'], capture_output=True, text=True)
     if r.returncode: sys.exit('cannot set up %s: %s' % (dev, (r.stderr or r.stdout).strip()))
 
-def frames(dev, count=None, secs=None):
-    cmd = ['v4l2-ctl', '-d', dev, '--stream-mmap', '--stream-skip=%d' % SKIP, '--stream-to=-']
-    if count: cmd.append('--stream-count=%d' % count)
+@contextmanager
+def capture(dev):
+    # Closing the MS2109 between pictures looks like unplugging the monitor.
+    # Drain it continuously, keeping at most one frame while the board draws.
+    pending = Queue(maxsize=1)
+    cmd = ['v4l2-ctl', '-d', dev, '--stream-mmap', '--stream-to=-']
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    try:
-        t0 = None
+    def drain():
         while True:
-            f = p.stdout.read(FRAME)
-            if len(f) < FRAME: break
-            if t0 is None: t0 = time.time()
-            yield f
-            if secs and time.time() - t0 >= secs: break
+            data = p.stdout.read(FRAME)
+            if not pending.full():
+                pending.put(data)
+            if len(data) < FRAME:
+                return
+    reader = Thread(target=drain, daemon=True)
+    reader.start()
+    try:
+        yield pending
     finally:
-        p.terminate(); p.wait()
+        p.terminate()
+        p.wait()
+        reader.join()
+        p.stdout.close()
 
-def calibrate(board, dev):
+def frames(stream, count=None, secs=None):
+    start = None
+    i = 0
+    while count is None or i < SKIP + count:
+        try:
+            data = stream.get(timeout=5)
+        except Empty:
+            sys.exit('capture timed out')
+        if len(data) != FRAME:
+            sys.exit('capture ended early')
+        i += 1
+        if i <= SKIP:
+            continue
+        if start is None:
+            start = time.monotonic()
+        yield data
+        if secs and time.monotonic() - start >= secs:
+            return
+
+def calibrate(board, stream):
     """Find, for each wire, three colours where that wire's bit changes the captured luma."""
     rnd = random.Random(7); blocks = []; cands = {}
     def y(c): return COEF[0] * (c >> 16 & 255) + COEF[1] * (c >> 8 & 255) + COEF[2] * (c & 255) + 0.125
@@ -119,7 +158,7 @@ def calibrate(board, dev):
     blocks += [0] * (NX * NY - len(blocks))
     pic = b''.join(b''.join(px(blocks[by * NX + bx]) * BW for bx in range(NX)) * BH for by in range(NY))
     board.show(pic)
-    fs = list(frames(dev, 2))
+    fs = list(frames(stream, 2))
     if len(fs) < 2: sys.exit('no frames from the capture device')
     if fs[0] != fs[1]: sys.exit('two captures of a still picture differ: the output is not stable, or this device has noise')
     f = fs[1]
@@ -173,13 +212,13 @@ def describe(frame, pred):
     if not any(y[(r + 1) * W:]): return 'right down to row %d, black below: the video block ran out of data' % r
     return '%d wrong pixels, the first in row %d' % (wrong(frame, pred)[0], r)
 
-def check(board, dev, pics, n):
+def check(board, stream, pics, n):
     wire, wpred, grey, gpred = pics
     board.show(wire); per = [0] * 24; nw = 0
-    for f in frames(dev, n):
+    for f in frames(stream, n):
         per = [a + b for a, b in zip(per, wrong(f, wpred, 24))]; nw += 1
     board.show(grey); g = 0; ng = 0; tinted = 0
-    for f in frames(dev, n):
+    for f in frames(stream, n):
         g += wrong(f, gpred)[0]; ng += 1; tinted += f[1::2] != b'\x80' * (W * H)
     if not nw or not ng: sys.exit('no frames from the capture device')
     bad = ' '.join('%s:%d' % (name(w), e) for w, e in zip(WIRES, per) if e)
@@ -194,44 +233,50 @@ ap.add_argument('--device', default='/dev/video0'); ap.add_argument('--frames', 
 ap.add_argument('--load', action='store_true')
 a = ap.parse_args()
 board = Board(a.board); setup(a.device); failed = False
-board.save()
-try:
-    print('calibrating: finding test colours for the 24 data wires', flush=True)
-    pics = pictures(calibrate(board, a.device))
-    if a.mode == 'check':
-        w, g, t, text = check(board, a.device, pics, a.frames); print(text); failed = bool(w or g or t)
-    elif a.mode == 'sweep':
-        was = board.delay(); print('clock delay register 0xBA is 0x%02x (%s ns)' % (was, DELAYS[was >> 5]), flush=True)
-        try:
-            for n in range(8):
-                board.delay(n << 5 | was & 0x1f); time.sleep(0.3)
-                w, g, t, text = check(board, a.device, pics, a.frames)
-                print('%4s ns%s  %s' % (DELAYS[n], ' (in use)' if n == was >> 5 else '', text), flush=True)
-                if n == was >> 5: failed = bool(w or g or t)
-        finally:
-            print('clock delay register back to 0x%02x' % board.delay(was))
-    else:
-        board.show(pics[2]); n = bad = 0; first = []; load = None
-        if a.load:
-            # it stops by itself, a few seconds after the capture: it must not outlive this
-            # program, or it would write the test picture back over the restored console
-            load = subprocess.Popen(['ssh', '-o', 'BatchMode=yes', a.board, 'sudo -n python3 - %d' % (a.secs + 4)],
-                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-            load.stdin.write(LOAD); load.stdin.close(); time.sleep(2)
-        t0 = time.time()
-        for f in frames(a.device, secs=a.secs):
-            n += 1
-            if f[0::2] != pics[3] or f[1::2] != b'\x80' * (W * H):
-                bad += 1
-                if len(first) < 10: first.append('frame %d: %s' % (n, describe(f, pics[3])))
-        took = time.time() - t0
+if a.mode == 'sweep' and board.run('test ! -e /sys/firmware/devicetree/base/soc@0/hdlcd@20010400 || echo hdlcd'):
+    sys.exit('HDLCD uses the kernel driver. Set adi,clock-delay in the overlay for each test boot.')
+with capture(a.device) as stream:
+    board.save()
+    load = None
+    try:
+        print('calibrating: finding test colours for the 24 data wires', flush=True)
+        pics = pictures(calibrate(board, stream))
+        if a.mode == 'check':
+            w, g, t, text = check(board, stream, pics, a.frames); print(text); failed = bool(w or g or t)
+        elif a.mode == 'sweep':
+            was = board.delay(); print('clock delay register 0xBA is 0x%02x (%s ns)' % (was, DELAYS[was >> 5]), flush=True)
+            try:
+                for n in range(8):
+                    board.delay(n << 5 | was & 0x1f); time.sleep(0.3)
+                    w, g, t, text = check(board, stream, pics, a.frames)
+                    print('%4s ns%s  %s' % (DELAYS[n], ' (in use)' if n == was >> 5 else '', text), flush=True)
+                    if n == was >> 5: failed = bool(w or g or t)
+            finally:
+                print('clock delay register back to 0x%02x' % board.delay(was))
+        else:
+            board.show(pics[2]); n = bad = 0; first = []
+            if a.load:
+                # it stops by itself, a few seconds after the capture: it must not outlive this
+                # program, or it would write the test picture back over the restored console
+                load = subprocess.Popen(['ssh', '-o', 'BatchMode=yes', a.board, 'sudo -n python3 - %d' % (a.secs + 4)],
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                load.stdin.write(LOAD); load.stdin.close(); time.sleep(2)
+            t0 = time.time()
+            for f in frames(stream, secs=a.secs):
+                n += 1
+                if f[0::2] != pics[3] or f[1::2] != b'\x80' * (W * H):
+                    bad += 1
+                    if len(first) < 10: first.append('frame %d: %s' % (n, describe(f, pics[3])))
+            took = time.time() - t0
+            if load:
+                out = load.stdout.read().strip(); load.wait()
+                if load.returncode or not out.isdigit(): sys.exit('the load on the board failed')
+                print('load: the frame buffer rewritten %.0f times a second, and 3 processes copying memory' % (int(out) / (a.secs + 4)))
+            print('soak: %d frames in %.0f s, %d not as predicted' % (n, took, bad))
+            for s in first: print('  ' + s)
+            failed = bool(bad) or not n
+    finally:
         if load:
-            out = load.stdout.read().strip(); load.wait()
-            if load.returncode or not out.isdigit(): sys.exit('the load on the board failed')
-            print('load: the frame buffer rewritten %.0f times a second, and 3 processes copying memory' % (int(out) / (a.secs + 4)))
-        print('soak: %d frames in %.0f s, %d not as predicted' % (n, took, bad))
-        for s in first: print('  ' + s)
-        failed = bool(bad) or not n
-finally:
-    board.restore()
+            load.wait()  # Even if capture failed, wait for the last write to /dev/fb0.
+        board.restore()
 sys.exit(1 if failed else 0)
