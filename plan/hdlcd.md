@@ -132,10 +132,9 @@ Stage two, on top:
 - A reader that follows HDLCD: the address in FB_BASE, less the bridge window's base, is a
   place in the chip; each line starts at its own address (base plus line times pitch), which
   need not be a multiple of a word. This is the large piece of logic of stage two.
-- The register block behind the lightweight bridge, 0x250 bytes, clear of eth0's clock
-  controller at 0x20010100.
-- One interrupt line from the FPGA to the SoC. Those 32 lines are part of what a derived
-  design may use, so keeping one for the base changes that interface.
+- The HDLCD registers occupy the first 0x250 bytes of a 1 KiB window at 0x20010400
+  behind the lightweight bridge, clear of eth0's clock controller at 0x20010100.
+- HDLCD takes interrupt line 31 on every core. Derived designs can use lines 0 to 30.
 - What the video block does when it runs out of data stays (late words black, the picture
   going on in the same frame), and is what raises HDLCD's underrun interrupt. With a memory
   of its own it should never happen.
@@ -200,13 +199,10 @@ every test on a board is an install and a restart.
   the new reader.
 - From stage two on, the picture no longer appears before the display driver has started:
   the simple frame buffer is there from the first moment of the kernel.
-- `tools/hdmi-test.py`, `tools/hdmi-capture-test.py` and the clock delay sweep use `/dev/fb0`
-  and the script's I2C register. In stage one nothing changes for them. In stage two
-  `/dev/fb0` stays, through DRM's fbdev emulation; the sweep needs another way to the delay.
+- Both HDMI tools use `/dev/fb0` through DRM's fbdev emulation. Use the overlay's
+  `adi,clock-delay` for HDLCD. The I2C delay sweep is for older cores only.
 - The base design has no counters or other measuring aids, and gets none: what is measured
   is measured from outside, with the capture tool, or with a test core kept off `main`.
-- `AGENTS.md`, `how-it-works.md`, the overlay's template and build, and the QEMU checks all
-  describe the fixed frame buffer.
 
 ## Sources
 

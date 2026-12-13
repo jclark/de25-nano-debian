@@ -126,6 +126,11 @@ beside it as a package: [fpga/README.md](fpga/README.md), "Building on this desi
 
 ## Order of work
 
+For HDLCD, first check that the kernel branch includes the
+[two display bridge fixes](kernel/README.md#source). If it lacks them, apply them
+to a separate checkout and set `LINUX_REPO=file:///absolute/path/to/checkout`
+in the environment before the first build.
+
 `make` does all of it, and only what is needed:
 
 ```
