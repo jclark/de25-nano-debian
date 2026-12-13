@@ -4,7 +4,11 @@ CONFIG_SENSORS_ALTERA_SOCFPGA_HWMON=y
 # Synopsys AXI DMA controller: spi0 and spi1 name it in "dmas", and without the driver their
 # probe defers for ever
 CONFIG_DW_AXI_DMAC=m
-# Framebuffer set up by U-Boot (simple-framebuffer node), for HDMI through the ADV7513
+# HDMI console with the HDLCD core and the board's ADV7513 transmitter
+CONFIG_DRM=y
+CONFIG_DRM_HDLCD=y
+CONFIG_DRM_I2C_ADV7511=y
+# Earlier cores still provide a simple-framebuffer node and need a console too
 CONFIG_FB_SIMPLE=y
 # Device tree overlays from user space (/sys/kernel/config/device-tree/overlays), for loading
 # a core image from Linux through the FPGA region; carried by de25-nano-mainline/v7.4

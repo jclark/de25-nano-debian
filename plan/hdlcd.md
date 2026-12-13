@@ -82,8 +82,8 @@ The kernel side, in the tree this repository builds (7.4-rc6):
   commits in drm-misc-next fix it and apply to our kernel branch, one on the other:
   `2c8d0bf4de73`, "drm/arm/hdlcd: Attach the output bridge directly" (Marek Szyprowski,
   20 October 2026; it has a `Fixes:` tag), and `e388eae138aa`, a fix to its probe error path.
-- The configuration already has `DRM_HDLCD=m`, `DRM_I2C_ADV7511=m` and `DRM_PANEL_BRIDGE=y`.
-  Built in (`=y`), the console comes up sooner. `CONFIG_FB_SIMPLE=y` leaves the fragment.
+- The fragment builds in DRM, HDLCD and the ADV7511 driver so the console can start before
+  modules load. Keep `CONFIG_FB_SIMPLE=y` for older cores, including the fallback core.
 - The driver offers six pixel formats, always (`hdlcd_crtc.c`): `RGB565`, `XRGB1555`,
   `RGB888`, `XRGB8888`, `XBGR8888`, `XRGB2101010`. It tells the hardware the bytes a pixel and
   where each colour is. The console's default is 32 bits. So 4 bytes a pixel with the

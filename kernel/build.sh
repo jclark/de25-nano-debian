@@ -27,7 +27,7 @@ LINUX_BRANCH=${LINUX_BRANCH:-de25-nano-mainline/v7.4}
 # same commit of its source but something else has changed (de25-nano.fragment, this script,
 # the Dockerfile): the package then keeps its name, and only a higher version makes boards
 # upgrade to it. packages/check-versions.sh checks that at a release.
-KERNEL_REVISION=2
+KERNEL_REVISION=3
 
 # --head: print the commit the branch is at, or nothing if there is no answer. The Makefile
 # uses it to tell whether the kernel has to be built again.
@@ -78,7 +78,7 @@ build='
     # packaging wants a user name, which the user in the container does not have.
     mk() { make O="$obj" LOCALVERSION=-de25-nano-$stamp \
                KBUILD_BUILD_USER=build KBUILD_BUILD_HOST=de25-nano-debian "$@"; }
-    # Configuration: arm64 defconfig plus the three options in the fragment.
+    # Configuration: arm64 defconfig plus the board fragment.
     mk defconfig
     scripts/kconfig/merge_config.sh -m -O "$obj" "$obj/.config" "$top/kernel/de25-nano.fragment"
     mk olddefconfig
@@ -132,8 +132,8 @@ rm -f "$out"/linux-image-*.deb
 deb=$(ls "$work"/linux-image-*_arm64.deb 2>/dev/null | grep -v -- '-dbg_' | head -n 1)
 [ -n "$deb" ] || { echo "kernel/build.sh: no linux-image package in $work" >&2; exit 1; }
 cp "$deb" "$out/"
-for o in SENSORS_ALTERA_SOCFPGA_HWMON=y DW_AXI_DMAC=m FB_SIMPLE=y OF_CONFIGFS=y; do
-    grep -q "^CONFIG_$o" "$out/config" || { echo "kernel/build.sh: CONFIG_$o is not in the result" >&2; exit 1; }
+for o in $(sed -n 's/^CONFIG_//p' "$top/kernel/de25-nano.fragment") DRM_FBDEV_EMULATION=y DMA_DECLARE_COHERENT=y; do
+    grep -Fxq "CONFIG_$o" "$out/config" || { echo "kernel/build.sh: CONFIG_$o is not in the result" >&2; exit 1; }
 done
 # The board's device tree as the package installs it. boot.cmd names it (fdtfile); the core
 # images' overlays need its __symbols__; and Linux has the QSPI flash, /dev/mtd0, which

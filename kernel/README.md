@@ -53,7 +53,7 @@ with these packages:
 
 ## Source
 
-`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4-rc5 plus a
+`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4-rc6 plus a
 short stack of patches.
 
 Kept on this branch, not for submission upstream:
@@ -74,10 +74,19 @@ The branch only moves forward: changes to those patches, and newer 7.4 release c
 added on top of it, and it is never rewritten. When the base moves to 7.5, a new branch
 `de25-nano-mainline/v7.5` will be started, and this file will name it.
 
-Configuration: arm64 `defconfig`, then `scripts/kconfig/merge_config.sh` with
-`de25-nano.fragment`, which sets three options. The reasons are in the file: the chip's
-temperature and voltage sensors, the DMA controller the SPI nodes name, and the simple frame
-buffer for HDMI.
+HDLCD needs two fixes from drm-misc-next, in order. The first
+[`2c8d0bf4de73`](https://gitlab.freedesktop.org/drm/misc/kernel/-/commit/2c8d0bf4de7356bbb395d3cad435eefd8f693c93)
+attaches the HDMI bridge directly. The second
+[`e388eae138aa`](https://gitlab.freedesktop.org/drm/misc/kernel/-/commit/e388eae138aa9364caada0a372b5712642188c16)
+fixes cleanup if probe fails. For a branch that lacks them (including `6d6fad18e0dd`),
+apply both to a separate checkout of the branch before building. In a fresh build tree use
+`LINUX_REPO=file:///absolute/path/to/checkout kernel/build.sh` to build that branch locally.
+
+The build merges `de25-nano.fragment` into arm64 `defconfig`. The fragment explains each
+setting. DRM, HDLCD and the ADV7511 driver for the board's ADV7513 are built in so the
+console can start before modules load. Older cores supply a `simple-framebuffer` node
+instead and still need `CONFIG_FB_SIMPLE=y`. The core's overlay chooses which drivers
+probe.
 
 ## Commands
 
@@ -103,7 +112,8 @@ What the script sets, and why:
 
 Check the result:
 
-- The script checks that the three options from the fragment are in the final configuration.
+- The script checks every setting in the fragment, DRM framebuffer emulation and support
+  for the display's dedicated DMA memory pool.
 - `dpkg-deb -c out/kernel/linux-image-*.deb | grep de25_nano` shows the board's device tree.
 - On the board: `uname -r` shows the release; `dmesg` shows
   `PHY [stmmac-0:01] driver [Micrel KSZ9031 Gigabit PHY]`; `/sys/class/ptp/ptp0` exists.
