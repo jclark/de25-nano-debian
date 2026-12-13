@@ -68,20 +68,9 @@
 };
 
 /*
- * HDMI. The design scans out the memory at @FB_BASE@ as a frame of
- * @FB_WIDTH@ x @FB_HEIGHT@ pixels, 4 bytes a pixel, with no registers. Linux
- * must keep its own data out of that memory, and can use it as a frame buffer.
+ * HDMI. The full HPS-to-FPGA bridge maps LPDDR4B into the CPU's address
+ * space. The frame buffer is outside system RAM, so no reservation is needed.
  */
-&{/reserved-memory} {
-	#address-cells = <2>;
-	#size-cells = <2>;
-
-	framebuffer@@FB_UNIT@ {
-		reg = <0x0 @FB_BASE@ 0x0 @FB_RESERVED@>;
-		no-map;
-	};
-};
-
 &{/chosen} {
 	#address-cells = <2>;
 	#size-cells = <2>;

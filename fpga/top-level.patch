@@ -1,6 +1,27 @@
 --- a/baseline_a55.sv
 +++ b/baseline_a55.sv
-@@ -70,7 +70,45 @@
+@@ -13,6 +13,20 @@
+     //
+     //HPS
+     //
++    // FPGA EMIF (LPDDR4B)
++    input  wire         ddrb_ref_clk_clk,
++    output wire         ddrb_mem_0_mem_cs,
++    output wire [  5:0] ddrb_mem_0_mem_ca,
++    output wire         ddrb_mem_ck_0_mem_ck_t,
++    output wire         ddrb_mem_0_mem_cke,
++    output wire         ddrb_mem_ck_0_mem_ck_c,
++    inout  wire [  3:0] ddrb_mem_0_mem_dmi,
++    inout  wire [ 31:0] ddrb_mem_0_mem_dq,
++    inout  wire [  3:0] ddrb_mem_0_mem_dqs_t,
++    inout  wire [  3:0] ddrb_mem_0_mem_dqs_c,
++    output wire         ddrb_mem_reset_n_mem_reset_n,
++    input  wire         ddrb_oct_0_oct_rzqin,
++    //
+     // HPS EMIF
+     input  wire         emif_hps_emif_ref_clk_0_clk,
+     output wire         emif_hps_emif_mem_0_mem_cs,
+@@ -70,7 +84,45 @@
      output wire         hps_usb0_STP,
      //
      // HPS External Oscillator
@@ -47,7 +68,7 @@
      //
      // External FPGA Reset (unused)
      // input  wire              fpga_reset_n
-@@ -84,20 +122,6 @@
+@@ -84,20 +136,6 @@
      // Clock and Reset
      wire sys_clk_100;
      wire sys_clk_100_reset_n;
@@ -68,7 +89,7 @@
  
      // Debounce logic to clean out push button glitches within 1ms
      wire [BUTTONS_PIO_WIDTH-1:0] fpga_debounced_buttons;
-@@ -143,12 +167,14 @@
+@@ -143,12 +181,14 @@
  
      // Drive the USER PIN LEDs to be the HPS LED outputs
      // in addition to the heartbeat LED
@@ -86,7 +107,7 @@
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +183,57 @@
+@@ -157,6 +197,70 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -115,6 +136,7 @@
 +    wire [3:0]   ptp_ref_csr_byteenable;
 +    wire         emac1_mdo, emac1_mdoe;
 +    wire         hdmi_pix_clk, hdmi_pll_locked;
++    wire         video_reset_n;
 +    wire         hdmi_dbg_bad;
 +    wire [26:0]  hdmi_mem_address;
 +    wire [4:0]   hdmi_mem_burstcount;
@@ -135,6 +157,18 @@
 +        f2h_unused <= ^{f2h_awready, f2h_wready, f2h_bvalid, f2h_arready, f2h_rvalid, f2h_rlast,
 +                        f2h_bid, f2h_rid, f2h_bresp, f2h_rresp, f2h_buser, f2h_ruser, f2h_rdata};
 +
++    // The FPGA-to-SDRAM port is also enabled in the shared HPS image.
++    // Keep its return signals connected without ever issuing a request.
++    wire         f2s_awready, f2s_wready, f2s_bvalid, f2s_arready, f2s_rvalid, f2s_rlast;
++    wire [4:0]   f2s_bid, f2s_rid;
++    wire [1:0]   f2s_bresp, f2s_rresp;
++    wire [7:0]   f2s_buser, f2s_ruser;
++    wire [255:0] f2s_rdata;
++    (* noprune *) reg f2s_unused;
++    always @(posedge sys_clk_100)
++        f2s_unused <= ^{f2s_awready, f2s_wready, f2s_bvalid, f2s_arready, f2s_rvalid, f2s_rlast,
++                        f2s_bid, f2s_rid, f2s_bresp, f2s_rresp, f2s_buser, f2s_ruser, f2s_rdata};
++
 +    // Hook: the declarations and logic of a derived design. It comes before the system below
 +    // so that the hook among its connections can use what is declared here. The file must
 +    // drive fpga2hps_interrupts, hub_cnt_clk, hub_cnt, spim0_miso and spim1_miso; the base's
@@ -144,7 +178,28 @@
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -235,9 +312,240 @@
+@@ -172,6 +276,20 @@
+         // HPS reset to the fabric
+         .h2f_warm_reset_handshake_reset_req   (h2f_warm_reset_handshake_reset_req),
+         .h2f_warm_reset_handshake_reset_ack   (h2f_warm_reset_handshake_reset_ack),
++        // FPGA EMIF (LPDDR4B)
++        .video_reset_n_reset_n                (video_reset_n),
++        .ddrb_mem_0_mem_cs                    (ddrb_mem_0_mem_cs),
++        .ddrb_mem_0_mem_ca                    (ddrb_mem_0_mem_ca),
++        .ddrb_mem_0_mem_cke                   (ddrb_mem_0_mem_cke),
++        .ddrb_mem_0_mem_dq                    (ddrb_mem_0_mem_dq),
++        .ddrb_mem_0_mem_dqs_t                 (ddrb_mem_0_mem_dqs_t),
++        .ddrb_mem_0_mem_dqs_c                 (ddrb_mem_0_mem_dqs_c),
++        .ddrb_mem_0_mem_dmi                   (ddrb_mem_0_mem_dmi),
++        .ddrb_mem_ck_0_mem_ck_t               (ddrb_mem_ck_0_mem_ck_t),
++        .ddrb_mem_ck_0_mem_ck_c               (ddrb_mem_ck_0_mem_ck_c),
++        .ddrb_mem_reset_n_mem_reset_n         (ddrb_mem_reset_n_mem_reset_n),
++        .ddrb_oct_0_oct_rzqin                 (ddrb_oct_0_oct_rzqin),
++        .ddrb_ref_clk_clk                     (ddrb_ref_clk_clk),
+         // HPS EMIF interface
+         .emif_hps_emif_mem_0_mem_cs           (emif_hps_emif_mem_0_mem_cs),
+         .emif_hps_emif_mem_0_mem_ca           (emif_hps_emif_mem_0_mem_ca),
+@@ -235,9 +353,285 @@
          .user_switches_export                 (fpga_switches),
          .user_push_buttons_export             (fpga_debounced_buttons),
          //
@@ -194,6 +249,51 @@
 +        .f2h_axi_ruser                        (f2h_ruser),
 +        .f2h_axi_rvalid                       (f2h_rvalid),
 +        .f2h_axi_rready                       (1'b0),
++        // The FPGA-to-SDRAM bridge: nothing asked (see f2s_unused above)
++        .f2s_axi_awid                         (5'd0),
++        .f2s_axi_awaddr                       (40'd0),
++        .f2s_axi_awlen                        (8'd0),
++        .f2s_axi_awsize                       (3'd0),
++        .f2s_axi_awburst                      (2'd0),
++        .f2s_axi_awlock                       (1'b0),
++        .f2s_axi_awcache                      (4'd0),
++        .f2s_axi_awprot                       (3'd0),
++        .f2s_axi_awqos                        (4'd0),
++        .f2s_axi_awregion                     (4'd0),
++        .f2s_axi_awuser                       (8'd0),
++        .f2s_axi_awvalid                      (1'b0),
++        .f2s_axi_awready                      (f2s_awready),
++        .f2s_axi_wdata                        (256'd0),
++        .f2s_axi_wstrb                        (32'd0),
++        .f2s_axi_wlast                        (1'b0),
++        .f2s_axi_wuser                        (8'd0),
++        .f2s_axi_wvalid                       (1'b0),
++        .f2s_axi_wready                       (f2s_wready),
++        .f2s_axi_bid                          (f2s_bid),
++        .f2s_axi_bresp                        (f2s_bresp),
++        .f2s_axi_buser                        (f2s_buser),
++        .f2s_axi_bvalid                       (f2s_bvalid),
++        .f2s_axi_bready                       (1'b0),
++        .f2s_axi_arid                         (5'd0),
++        .f2s_axi_araddr                       (40'd0),
++        .f2s_axi_arlen                        (8'd0),
++        .f2s_axi_arsize                       (3'd0),
++        .f2s_axi_arburst                      (2'd0),
++        .f2s_axi_arlock                       (1'b0),
++        .f2s_axi_arcache                      (4'd0),
++        .f2s_axi_arprot                       (3'd0),
++        .f2s_axi_arqos                        (4'd0),
++        .f2s_axi_arregion                     (4'd0),
++        .f2s_axi_aruser                       (8'd0),
++        .f2s_axi_arvalid                      (1'b0),
++        .f2s_axi_arready                      (f2s_arready),
++        .f2s_axi_rid                          (f2s_rid),
++        .f2s_axi_rdata                        (f2s_rdata),
++        .f2s_axi_rresp                        (f2s_rresp),
++        .f2s_axi_rlast                        (f2s_rlast),
++        .f2s_axi_ruser                        (f2s_ruser),
++        .f2s_axi_rvalid                       (f2s_rvalid),
++        .f2s_axi_rready                       (1'b0),
 +        //
 +        // Hook: the connections a derived design adds, to what its Platform Designer
 +        // scripts export from baseline_top. In the base the file is empty.
@@ -293,7 +393,7 @@
 +        .emac1_mdio_mac_mdi                   (emac1_mdoe ? emac1_mdo : 1'b1),
 +        .emac1_mdio_mac_mdo                   (emac1_mdo),
 +        .emac1_mdio_mac_mdoe                  (emac1_mdoe),
-+        // HDMI: pixel clock, and the frame buffer read port into HPS memory
++        // HDMI: pixel clock, and the frame buffer read port into LPDDR4B
 +        .hdmi_clk50_clk                       (hdmi_clk50),
 +        .hdmi_pix_clk_clk                     (hdmi_pix_clk),
 +        .hdmi_pll_locked_export               (hdmi_pll_locked),
@@ -310,7 +410,7 @@
 +
 +    hdmi_scanout u_hdmi_scanout (
 +        .mem_clk           (sys_clk_100),
-+        .mem_reset_n       (sys_clk_100_reset_n),
++        .mem_reset_n       (video_reset_n),
 +        .mem_address       (hdmi_mem_address),
 +        .mem_burstcount    (hdmi_mem_burstcount),
 +        .mem_read          (hdmi_mem_read),
@@ -390,7 +490,7 @@
  endmodule
 --- a/baseline_a55.qsf
 +++ b/baseline_a55.qsf
-@@ -250,7 +250,6 @@
+@@ -250,12 +250,10 @@
  set_global_assignment -name IP_FILE ip/fabric_subsys/button_pio.ip
  set_global_assignment -name IP_FILE ip/fabric_subsys/led_pio.ip
  set_global_assignment -name IP_FILE ip/fabric_subsys/peripherals_mm_bridge.ip
@@ -398,7 +498,12 @@
  set_global_assignment -name IP_FILE ip/fabric_subsys/system_reset.ip
  set_global_assignment -name IP_FILE ip/fabric_subsys/system_clock.ip
  set_global_assignment -name IP_FILE ip/fabric_subsys/lwh2f_axi_bridge.ip
-@@ -271,17 +270,6 @@
+ set_global_assignment -name IP_FILE ip/fabric_subsys/lwh2f_mm_bridge.ip
+-set_global_assignment -name IP_FILE ip/fabric_subsys/f2sdram_adapter.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/h2f_axi_bridge.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/dipsw_pio.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/ace5lite_cache_coherency_translator.ip
+@@ -271,17 +269,6 @@
  set_global_assignment -name IP_FILE ip/baseline_top/sys_reset.ip
  set_global_assignment -name QSYS_FILE baseline_top.qsys
  
@@ -416,7 +521,7 @@
  
  
  #============================================================
-@@ -304,10 +292,147 @@
+@@ -304,12 +291,220 @@
  set_global_assignment -name BOARD default
  set_global_assignment -name PWRMGT_VOLTAGE_OUTPUT_FORMAT "LINEAR FORMAT"
  set_global_assignment -name PWRMGT_LINEAR_FORMAT_N "-12"
@@ -556,14 +661,87 @@
 +set_location_assignment PIN_CP1 -to hdmi_tx_d[22]
 +set_location_assignment PIN_CU2 -to hdmi_tx_d[23]
 +set_global_assignment -name SYSTEMVERILOG_FILE src/hdmi_scanout.sv
- set_global_assignment -name IP_FILE ip/baseline_top/hdmi_f2s.ip
  set_global_assignment -name IP_FILE ip/fabric_subsys/ptp_ref_bridge.ip
  set_global_assignment -name IP_FILE ip/baseline_top/ptp_ref_refclk.ip
 +set_global_assignment -name SDC_FILE ptp_refclk_in.sdc
  set_global_assignment -name IP_FILE ip/baseline_top/ptp_ref_pll.ip
+ set_global_assignment -name IP_FILE ip/baseline_top/lpddr4b.ip
+ set_global_assignment -name IP_FILE ip/baseline_top/video_reset.ip
+ set_global_assignment -name IP_FILE ip/baseline_top/h2f_ram.ip
 +set_global_assignment -name SDC_FILE hdmi_io.sdc
 +set_global_assignment -name SYSTEMVERILOG_FILE src/ptp_refclk.sv
 +set_global_assignment -name SDC_FILE ptp_refclk.sdc
++
++# LPDDR4B (DE25-Nano rev B)
++set_location_assignment PIN_DK39 -to ddrb_ref_clk_clk
++set_location_assignment PIN_DD42 -to ddrb_mem_0_mem_cs
++set_location_assignment PIN_DJ51 -to ddrb_mem_0_mem_ca[0]
++set_location_assignment PIN_DF51 -to ddrb_mem_0_mem_ca[1]
++set_location_assignment PIN_DD51 -to ddrb_mem_0_mem_ca[2]
++set_location_assignment PIN_DD48 -to ddrb_mem_0_mem_ca[3]
++set_location_assignment PIN_DK48 -to ddrb_mem_0_mem_ca[4]
++set_location_assignment PIN_DJ48 -to ddrb_mem_0_mem_ca[5]
++set_location_assignment PIN_DP47 -to ddrb_mem_ck_0_mem_ck_t
++set_location_assignment PIN_DJ42 -to ddrb_mem_0_mem_cke
++set_location_assignment PIN_DN45 -to ddrb_mem_ck_0_mem_ck_c
++set_location_assignment PIN_DJ59 -to ddrb_mem_0_mem_dmi[0]
++set_location_assignment PIN_DP66 -to ddrb_mem_0_mem_dmi[1]
++set_location_assignment PIN_DP10 -to ddrb_mem_0_mem_dmi[2]
++set_location_assignment PIN_DJ12 -to ddrb_mem_0_mem_dmi[3]
++set_location_assignment PIN_DJ65 -to ddrb_mem_0_mem_dq[0]
++set_location_assignment PIN_DF65 -to ddrb_mem_0_mem_dq[1]
++set_location_assignment PIN_DD59 -to ddrb_mem_0_mem_dq[2]
++set_location_assignment PIN_DJ56 -to ddrb_mem_0_mem_dq[3]
++set_location_assignment PIN_DD56 -to ddrb_mem_0_mem_dq[4]
++set_location_assignment PIN_DK56 -to ddrb_mem_0_mem_dq[5]
++set_location_assignment PIN_DD65 -to ddrb_mem_0_mem_dq[6]
++set_location_assignment PIN_DD62 -to ddrb_mem_0_mem_dq[7]
++set_location_assignment PIN_DN73 -to ddrb_mem_0_mem_dq[8]
++set_location_assignment PIN_DN74 -to ddrb_mem_0_mem_dq[9]
++set_location_assignment PIN_DP60 -to ddrb_mem_0_mem_dq[10]
++set_location_assignment PIN_DN58 -to ddrb_mem_0_mem_dq[11]
++set_location_assignment PIN_DN61 -to ddrb_mem_0_mem_dq[12]
++set_location_assignment PIN_DP61 -to ddrb_mem_0_mem_dq[13]
++set_location_assignment PIN_DN68 -to ddrb_mem_0_mem_dq[14]
++set_location_assignment PIN_DP70 -to ddrb_mem_0_mem_dq[15]
++set_location_assignment PIN_DN10 -to ddrb_mem_0_mem_dq[16]
++set_location_assignment PIN_DN17 -to ddrb_mem_0_mem_dq[17]
++set_location_assignment PIN_DP20 -to ddrb_mem_0_mem_dq[18]
++set_location_assignment PIN_DN20 -to ddrb_mem_0_mem_dq[19]
++set_location_assignment PIN_DP7  -to ddrb_mem_0_mem_dq[20]
++set_location_assignment PIN_DP22 -to ddrb_mem_0_mem_dq[21]
++set_location_assignment PIN_DN3  -to ddrb_mem_0_mem_dq[22]
++set_location_assignment PIN_DN7  -to ddrb_mem_0_mem_dq[23]
++set_location_assignment PIN_DD9  -to ddrb_mem_0_mem_dq[24]
++set_location_assignment PIN_DD12 -to ddrb_mem_0_mem_dq[25]
++set_location_assignment PIN_DJ21 -to ddrb_mem_0_mem_dq[26]
++set_location_assignment PIN_DD21 -to ddrb_mem_0_mem_dq[27]
++set_location_assignment PIN_DF21 -to ddrb_mem_0_mem_dq[28]
++set_location_assignment PIN_DD18 -to ddrb_mem_0_mem_dq[29]
++set_location_assignment PIN_DJ9  -to ddrb_mem_0_mem_dq[30]
++set_location_assignment PIN_DK9  -to ddrb_mem_0_mem_dq[31]
++set_location_assignment PIN_DK62 -to ddrb_mem_0_mem_dqs_t[0]
++set_location_assignment PIN_DP68 -to ddrb_mem_0_mem_dqs_t[1]
++set_location_assignment PIN_DP15 -to ddrb_mem_0_mem_dqs_t[2]
++set_location_assignment PIN_DK18 -to ddrb_mem_0_mem_dqs_t[3]
++set_location_assignment PIN_DJ62 -to ddrb_mem_0_mem_dqs_c[0]
++set_location_assignment PIN_DN66 -to ddrb_mem_0_mem_dqs_c[1]
++set_location_assignment PIN_DN15 -to ddrb_mem_0_mem_dqs_c[2]
++set_location_assignment PIN_DJ18 -to ddrb_mem_0_mem_dqs_c[3]
++set_location_assignment PIN_DN55 -to ddrb_mem_reset_n_mem_reset_n
++set_location_assignment PIN_DP58 -to ddrb_oct_0_oct_rzqin
++set_instance_assignment -name IO_STANDARD "1.1-V TRUE DIFFERENTIAL SIGNALING" -to ddrb_ref_clk_clk
++set_instance_assignment -name IO_STANDARD "1.1-V LVSTL" -to ddrb_mem_0_mem_cs
++set_instance_assignment -name IO_STANDARD "1.1-V LVSTL" -to ddrb_mem_0_mem_ca[*]
++set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.1-V LVSTL" -to ddrb_mem_ck_0_mem_ck_t
++set_instance_assignment -name IO_STANDARD "1.1-V LVSTL" -to ddrb_mem_0_mem_cke
++set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.1-V LVSTL" -to ddrb_mem_ck_0_mem_ck_c
++set_instance_assignment -name IO_STANDARD "1.1-V LVSTL" -to ddrb_mem_0_mem_dmi[*]
++set_instance_assignment -name IO_STANDARD "1.1-V LVSTL" -to ddrb_mem_0_mem_dq[*]
++set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.1-V LVSTL" -to ddrb_mem_0_mem_dqs_t[*]
++set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.1-V LVSTL" -to ddrb_mem_0_mem_dqs_c[*]
++set_instance_assignment -name IO_STANDARD "1.1-V LVSTL" -to ddrb_mem_reset_n_mem_reset_n
++set_instance_assignment -name IO_STANDARD "1.1-V" -to ddrb_oct_0_oct_rzqin
 --- a/baseline_a55.sdc
 +++ b/baseline_a55.sdc
 @@ -25,4 +25,19 @@

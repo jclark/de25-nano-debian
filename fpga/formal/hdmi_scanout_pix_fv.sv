@@ -34,7 +34,7 @@ module hdmi_scanout_pix_fv (
     wire [23:0] vid_d;
     wire        vid_de, vid_hs, vid_vs;
     /* verilator lint_off PINCONNECTEMPTY */
-    hdmi_scanout #(.FB_BASE(32'h0), .AW(AW), .H_ACTIVE(HA), .H_FP(HFP), .H_SYNC(HS), .H_TOTAL(HT),
+    hdmi_scanout #(.AW(AW), .H_ACTIVE(HA), .H_FP(HFP), .H_SYNC(HS), .H_TOTAL(HT),
                    .V_ACTIVE(VA), .V_FP(VFP), .V_SYNC(VS), .V_TOTAL(VT),
                    .FLUSH_ON(FON), .FLUSH_LAST(FLAST), .BURST(BURST)) dut (
         .mem_clk(clk), .mem_reset_n(mem_reset_n), .mem_address(), .mem_burstcount(), .mem_read(),

@@ -4,7 +4,7 @@
 # ~/.local/oss-cad-suite. Works in work/formal/.
 #
 # Usage: fpga/formal/run.sh        the tasks that take seconds: all of ptp_refclk's, and the
-#                                  video block's unbounded proof of its pixel side with its cover
+#                                  video block's unbounded reader and pixel proofs and covers
 #        fpga/formal/run.sh all    also the video block's bounded checks of the whole block,
 #                                  on one clock and on two; they run side by side and take long
 #                                  (the README says how long)
@@ -32,8 +32,9 @@ covered() {   # covered DESIGN TASK HARNESS
 
 for task in prove bmc cover; do one ptp_refclk $task; done
 covered ptp_refclk cover
-for task in prove pixcover; do one hdmi_scanout $task; done
+for task in reader memcover prove pixcover; do one hdmi_scanout $task; done
 covered hdmi_scanout pixcover
+covered hdmi_scanout memcover
 
 if [ "${1:-}" = all ]; then
     pids=

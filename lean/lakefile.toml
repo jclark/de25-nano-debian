@@ -1,0 +1,5 @@
+name = "scanout"
+defaultTargets = ["Scanout"]
+
+[[lean_lib]]
+name = "Scanout"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Simulate the video block, src/hdmi_scanout.sv, with Icarus Verilog in a small container
+# Simulate the video block, src/hdmi_scanout.sv, with Icarus Verilog locally or in a container
 # (sim/Dockerfile). About a minute. It needs no Quartus and no board.
 #
 # Usage: [IVFLAGS=-Ptb.FIFO_AW=7] [TERASIC_HDMI=DIR] fpga/sim/run.sh [PLUSARGS...]
@@ -13,12 +13,21 @@
 # A good run ends with:  RESULT: raster errors 0, memory errors 0, wrong pixels 0, ...
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); top=$(dirname "$here")
-docker build -q -t de25-nano-sim "$here" >/dev/null
 terasic=; def=; mount=
 if [ -n "${TERASIC_HDMI:-}" ]; then
     [ -f "$TERASIC_HDMI/vga_generator.v" ] || { echo "no vga_generator.v in $TERASIC_HDMI" >&2; exit 1; }
     mount="-v $TERASIC_HDMI:/terasic:ro"; terasic=/terasic/vga_generator.v; def=-DTERASIC
 fi
+if command -v iverilog >/dev/null && command -v vvp >/dev/null; then
+    tb=$(mktemp)
+    trap 'rm -f "$tb"' EXIT
+    # shellcheck disable=SC2086
+    iverilog -g2012 ${IVFLAGS:-} $def -o "$tb" "$here/tb_hdmi_scanout.sv" \
+        "$top/src/hdmi_scanout.sv" ${TERASIC_HDMI:+"$TERASIC_HDMI/vga_generator.v"}
+    vvp -n "$tb" "$@"
+    exit
+fi
+docker build -q -t de25-nano-sim "$here" >/dev/null
 # shellcheck disable=SC2086
 exec docker run --rm --user "$(id -u):$(id -g)" -v "$top":/w $mount -w /w/sim \
     -e IVFLAGS="${IVFLAGS:-}" -e TB_DEF="$def" -e TB_EXTRA="$terasic" de25-nano-sim sh -c \

@@ -1,9 +1,9 @@
-# Planned: the frame buffer in the FPGA's own memory, then HDMI through the kernel's HDLCD driver
+# The frame buffer in the FPGA's own memory, then HDMI through the kernel's HDLCD driver
 
-Not done. Two stages, each of which leaves a board that works. The first, the frame buffer
-in the FPGA's own memory with the simple frame buffer kept, is about a week of work and by
-itself ends the display running out of data. The second, HDLCD, is for monitor detection and
-changing buffers without tearing, and is a separate decision.
+Stage one combines steps 1 and 2 in one core. Linux and the 1080p60 reader share
+LPDDR4B through the full bridge and the memory controller. The board tests are described
+in [the FPGA notes](../fpga/README.md#the-video-block-when-the-memory-is-busy).
+Stage two starts at step 3 below.
 
 The alternative to both is to keep the frame buffer in the SoC's memory, for which
 [rgb888.md](rgb888.md) is the one improvement on offer. This plan does not build on RGB888.
@@ -22,18 +22,15 @@ The alternative to both is to keep the frame buffer in the SoC's memory, for whi
 
 - A real display driver (DRM/KMS): the monitor's EDID is read, the output goes on only when
   a monitor is there, and a program can change buffers without tearing.
-- The display can no longer be starved. Today the video block reads the whole picture from
-  the SoC's memory 60 times a second and runs out of data while the CPU is moving a great
-  deal of memory (`fpga/README.md`, "The video block when the memory is busy"). In a memory
-  of its own, behind logic that puts the display first, nothing competes with it. What Linux
-  does to that memory is write the pixels that change, and a write that waits a few
-  milliseconds shows nothing.
+- Through base 0.7 the video block read the picture from the SoC's memory 60 times a
+  second. Heavy CPU traffic could starve it. In stage one ordinary Linux memory traffic
+  stays on LPDDR4A. Only accesses through the full bridge compete with scan-out on
+  LPDDR4B, where the arbiter gives video priority.
 - With HDLCD in the SoC's memory the starvation would be back in full: each program chooses
   its pixel format, most choose 32 bits, and the saving of [rgb888.md](rgb888.md) could not
   be counted on. In the FPGA's memory the format does not matter.
-- The display's buffers stop coming out of the board's 1 GB of system RAM: the 8 MB reserved
-  today goes, and the several buffers that changing without tearing needs come from a chip
-  that is otherwise idle.
+- Stage one frees the 8 MiB previously reserved in system RAM. Stage two can allocate
+  multiple display buffers in LPDDR4B for page flipping.
 - The I2C set-up script and its systemd unit go away.
 
 ## What is known
@@ -42,7 +39,7 @@ The board's memory (Terasic's user manual, 3.7.4):
 
 - Two LPDDR4 chips, each 1 GB with a 32-bit data bus, each with its own 166.666 MHz reference
   clock pin. LPDDR4A is on the pins where the SoC's memory interface goes: it is Linux's
-  memory. LPDDR4B is the FPGA's and unused here.
+  memory. LPDDR4B is the FPGA's and was unused through base 0.7.
 - It is used through Altera's memory interface IP (EMIF), which does the LPDDR4 protocol,
   timing and calibration and gives the design an AXI4 port.
 - Terasic's resource package for the board (revision B) has a demonstration to start from,
@@ -50,19 +47,20 @@ The board's memory (Terasic's user manual, 3.7.4):
   chips, each behind that IP. In it:
   - `EMIF_Qsys.qsys` and `ip/EMIF_Qsys/`, the IP's settings for each chip. The project is
     from Quartus 25.1, so the IP files go through Quartus's IP upgrade for 26.3.
-  - Each IP's port to the design is AXI4 with 256-bit data and a 32-bit address: the width
-    of the port on the SoC's memory that the video block reads today.
+  - The memory port uses 256-bit AXI4 data. The generated controller for LPDDR4B
+    takes a 30-bit byte address.
   - `golden_top.qsf` has the pins and I/O standards of LPDDR4B, and `golden_top.v` the
     connections.
   - `axil_driver_calibration.sv`, Altera's, 244 lines: it reads the IP's status over its
-    AXI4-Lite control port at start-up. Used as it is.
+    AXI4-Lite control port at start-up for the demonstration's LEDs. The base uses
+    the controller's ready signal to release the video reader after calibration.
   - The rest of the project's own logic (`axi4_master.v`) is a test pattern generator, not
     needed.
 
 The way from Linux to it:
 
-- The full HPS-to-FPGA bridge is switched on in the SoC settings, 128 bits wide, and has
-  nothing on it since Altera's example memory was taken out. Its first window is 1 GB at
+- The full HPS-to-FPGA bridge is 128 bits wide and was already enabled in the SoC
+  settings. Its first window is 1 GB at
   `0x4000_0000` (HPS manual 814346, the address map): the size of the chip, and below 4 GB.
 - `simple-framebuffer` maps the range it is given as a plain range of addresses,
   write-combined (`ioremap_wc` in `drivers/video/fbdev/simplefb.c`), so it can be pointed at
@@ -119,10 +117,10 @@ The kernel side, in the tree this repository builds (7.4-rc6):
 Stage one:
 
 - The memory interface for LPDDR4B, from Terasic's demonstration, with its calibration block.
-- Two masters on its AXI4 port: the video block's reads, and the HPS-to-FPGA bridge, which
-  carries Linux's reads and writes. Platform Designer makes the interconnect between them,
-  with the adapters (the video block's port is Avalon, 256 bits; the bridge is 128 bits) and
-  the arbiter; the display must never wait long behind the bridge.
+- The video reader (256-bit Avalon) and the HPS-to-FPGA bridge (128-bit AXI) share
+  a 256-bit Avalon bridge. Platform Designer arbitrates before the bridge, giving the
+  display priority. The memory controller sees one AXI read ID so the CPU and video
+  bursts finish in order.
 - The video block as it is, reading from the chip at a fixed place in place of the SoC's
   memory at `FB_BASE`. Its frame buffer's address and size stay written in one place.
 - The SoC settings stay as they are: the bridge is already in `hps-settings.txt`. The HPS IO
@@ -160,12 +158,10 @@ PLL is hard to place (`fpga/README.md` on PLL sites).
 
 Stage one, the frame buffer in the FPGA's memory:
 
-1. The memory alone: the memory interface for LPDDR4B in the base design, with the
-   HPS-to-FPGA bridge on it and the display left as it is. From Linux, write the whole
-   gigabyte through the bridge at `0x4000_0000` and read it back, and measure how fast the
-   writes go. A console needs almost nothing; a full screen of 32-bit pixels 60 times a
-   second is 500 MB a second, and this is where it shows whether the bridge carries that.
-   This is the step whose length depends on how the memory comes up on a board.
+1. Add the memory interface for LPDDR4B and connect the HPS-to-FPGA bridge.
+   The original plan called for a separate memory-only core to measure write speed.
+   With the display connected, use `/dev/fb0` to exercise the bridge. Rewriting a full
+   screen of 32-bit pixels 60 times a second would take about 500 MB/s.
 2. The video block reads from it, and the overlay's `simple-framebuffer` node names the
    bridge's window; the 8 MB reserved in the SoC's memory goes. Check on a board with
    `tools/hdmi-capture-test.py`: `check`, `sweep`, and `soak --load`, and under the loads

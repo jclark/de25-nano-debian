@@ -34,7 +34,7 @@ sv_value() {
     echo "$v"
 }
 
-# FB_BASE is written as 32'hBF00_0000.
+# FB_BASE is the byte address on the HPS side of the bridge.
 base_sv=$(sv_value FB_BASE)
 case $base_sv in
     "32'h"*) base_hex=$(echo "${base_sv#32\'h}" | tr -d _ | tr A-F a-f) ;;
@@ -53,15 +53,17 @@ fi
 bytes_per_pixel=4                               # x8r8g8b8, fixed in hdmi_scanout.sv
 stride=$((width * bytes_per_pixel))
 size=$((stride * height))
-mb2=$((2 * 1024 * 1024))
-reserved=$(( (size + mb2 - 1) / mb2 * mb2 ))    # whole 2 MiB blocks
+# The memory port uses the low 30 bits. Require the entire picture to
+# fit in the first bridge window, starting on a 32-byte word.
+base=$((0x$base_hex))
+[ $((base >> 30)) -eq 1 ] && [ $((base % 32)) -eq 0 ] &&
+    [ $((base + size)) -le $((2 << 30)) ] || fail "frame buffer outside LPDDR4B or unaligned"
 
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 sed -e "s/@FB_UNIT@/$base_hex/g" \
     -e "s/@FB_BASE@/0x$base_hex/g" \
     -e "s/@FB_SIZE@/$(printf '0x%x' "$size")/g" \
-    -e "s/@FB_RESERVED@/$(printf '0x%x' "$reserved")/g" \
     -e "s/@FB_WIDTH@/$width/g" \
     -e "s/@FB_HEIGHT@/$height/g" \
     -e "s/@FB_STRIDE@/$stride/g" \
@@ -78,4 +80,4 @@ mkdir -p "$(dirname "$out")"
 # The two checks switched off cannot work in an overlay: dtc does not see the
 # cell sizes of the nodes the fragments are applied to.
 dtc -@ -W no-ranges_format -W no-avoid_default_addr_size -I dts -O dtb -o "$out" "$tmp"
-echo "$out: core $name on boot $boot; frame buffer ${width}x${height} at 0x$base_hex, $size bytes, $reserved reserved"
+echo "$out: core $name on boot $boot; frame buffer ${width}x${height} at 0x$base_hex, $size bytes in LPDDR4B"

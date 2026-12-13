@@ -1,8 +1,9 @@
-// HDMI scan-out for the DE25-Nano: outputs 1920x1080, 60 Hz video from a frame buffer in system
-// RAM on the board's ADV7513 HDMI transmitter.
+// HDMI scan-out for the DE25-Nano: outputs 1920x1080, 60 Hz video from a frame buffer in the
+// FPGA's LPDDR4B on the board's ADV7513 HDMI transmitter.
 //
 // Frame buffer: 1920 x 1080 pixels, 4 bytes each (x8r8g8b8: blue in the lowest byte), rows top to
-// bottom with no padding, at the fixed byte address FB_BASE. It is read through an Avalon
+// bottom with no padding, at byte address FB_BASE as seen by Linux. The low 30 bits are the
+// byte offset within LPDDR4B, behind the full HPS-to-FPGA bridge. Reads use an Avalon
 // memory-mapped port with 256-bit data (8 pixels a word), in bursts of 16 words.
 //
 // Two clock domains: mem_clk (the memory port) and pix_clk (148.5 MHz). The reader fills a FIFO
@@ -21,14 +22,12 @@
 // December 2026 the rest of the frame was black.) A pixel shown is always the right one.
 //
 // The FIFO holds 2**AW words of 8 pixels: by default 4096 words, about 17 lines or 220
-// microseconds of video, so that delays on the memory port (the CPU uses the same memory)
-// do not empty it. With 128 words (7 microseconds) the display flickered or went black below
-// some line whenever Linux was busy writing to memory. The reader asks for a burst only when
-// the words in the FIFO, those on their way and the burst leave two words free, so at most
-// 2**AW - 2 words are ever held or on their way.
+// microseconds of video, to absorb delays on the memory port.
+// The reader asks for a burst only when the words in the FIFO, those on their way and the
+// burst leave two words free, so at most 2**AW - 2 words are ever held or on their way.
 //
 // Resets: a reset of the memory side drops the count of reads on their way, so the
-// interconnect to memory must be reset with it (it is: the same system reset), and words asked
+// interconnect to memory must be reset with it (it is: the same synchronised reset), and words asked
 // for before the reset must never arrive. If they did, the count would stay wrong, the
 // end-of-frame handshake would wait for ever, and the output would stay black until the FPGA
 // was loaded again. A reset of either side in mid-frame (the memory reset, or the pixel PLL
@@ -39,7 +38,7 @@
 // No registers: the output is whatever is in memory at FB_BASE.
 
 module hdmi_scanout #(
-    parameter logic [31:0] FB_BASE = 32'hBF00_0000,
+    parameter logic [31:0] FB_BASE = 32'h4000_0000,
     parameter int          AW      = 12,           // FIFO of 2**AW words
     // The raster: 1920x1080 at 60 Hz (CEA-861 format 16), both syncs positive. Parameters only
     // so that the formal checks (formal/hdmi_scanout_fv.sv) can use a small one: H_ACTIVE must
@@ -145,7 +144,7 @@ module hdmi_scanout #(
                 // frame and tell the pixel side
                 if (!flush_ack && !armed && !mem_read && outstanding == 0 && !mem_readdatavalid) begin
                     wbin <= '0; wgray <= '0;
-                    next_addr  <= FB_BASE[31:5];
+                    next_addr  <= {2'b00, FB_BASE[29:5]};
                     words_left <= 19'(FRAME_WORDS);
                     flush_ack  <= 1'b1;
                 end
@@ -193,7 +192,7 @@ module hdmi_scanout #(
         ack_p1 <= flush_ack; ack_p2 <= ack_p1;
     end
     wire         rempty  = (rgray == wgray_p2);
-    wire         active  = (hcnt < H_ACTIVE) && (vcnt < V_ACTIVE);
+    wire         active  = (32'(hcnt) < H_ACTIVE) && (32'(vcnt) < V_ACTIVE);
     wire         first   = active && (px == 3'd0);          // the first pixel of a word
     wire         avail   = !bad && !rempty && none_late;    // the FIFO's head is the word due now
     wire         show    = active && (first ? avail : word_ok);
@@ -203,7 +202,7 @@ module hdmi_scanout #(
     assign fifo_rd = (show && (px == 3'd7)) || drop;
     assign dbg_bad = bad || ran_out;
     // it has answered the flush, and there is time for the FIFO to fill before line 0: restart
-    wire         restart = flush_pix && ack_p2 && (vcnt > FLUSH_ON) && (vcnt < FLUSH_LAST);
+    wire         restart = flush_pix && ack_p2 && (32'(vcnt) > FLUSH_ON) && (32'(vcnt) < FLUSH_LAST);
     // The read pointer's next value is formed here so that the RAM's read address can be a
     // register of its own (raddr_q, always equal to rbin): a block RAM needs a registered address.
     wire [AW:0]  rbin_n  = (pix_rst || restart) ? '0 : fifo_rd ? rbin + 1'b1 : rbin;
@@ -223,9 +222,9 @@ module hdmi_scanout #(
             vid_d <= '0; vid_de <= 1'b0; vid_hs <= 1'b0; vid_vs <= 1'b0;
         end else begin
             // raster counters
-            if (hcnt == H_TOTAL - 1) begin
+            if (32'(hcnt) == H_TOTAL - 1) begin
                 hcnt <= '0;
-                vcnt <= (vcnt == V_TOTAL - 1) ? '0 : vcnt + 1'b1;
+                vcnt <= (32'(vcnt) == V_TOTAL - 1) ? '0 : vcnt + 1'b1;
             end else begin
                 hcnt <= hcnt + 1'b1;
             end
@@ -238,7 +237,7 @@ module hdmi_scanout #(
 
             // end of frame (in the vertical blanking, so nothing above touches these): ask the
             // memory side to stop and reset; the frame after this one is black unless it answers
-            if (hcnt == 0 && vcnt == FLUSH_ON) begin
+            if (hcnt == 0 && 32'(vcnt) == FLUSH_ON) begin
                 flush_pix <= 1'b1; bad <= 1'b1;
             end
             if (restart) begin
@@ -249,13 +248,13 @@ module hdmi_scanout #(
             // outputs, one clock after the counters
             vid_de <= active;
             vid_d  <= show ? rword[32*px +: 24] : 24'h0;
-            vid_hs <= (hcnt >= H_ACTIVE + H_FP) && (hcnt < H_ACTIVE + H_FP + H_SYNC);
+            vid_hs <= (32'(hcnt) >= H_ACTIVE + H_FP) && (32'(hcnt) < H_ACTIVE + H_FP + H_SYNC);
             // CEA-861: the vertical sync changes together with the leading edge of the horizontal
             // sync (not at the start of the active part of a line, as it did at first). It rises
             // at the hsync edge that ends the last front porch line and lasts V_SYNC lines.
-            if (hcnt == H_ACTIVE + H_FP) begin
-                if (vcnt == V_ACTIVE + V_FP - 1)               vid_vs <= 1'b1;
-                else if (vcnt == V_ACTIVE + V_FP + V_SYNC - 1) vid_vs <= 1'b0;
+            if (32'(hcnt) == H_ACTIVE + H_FP) begin
+                if (32'(vcnt) == V_ACTIVE + V_FP - 1)               vid_vs <= 1'b1;
+                else if (32'(vcnt) == V_ACTIVE + V_FP + V_SYNC - 1) vid_vs <= 1'b0;
             end
         end
     end

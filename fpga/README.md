@@ -47,7 +47,7 @@ What the base core gives Linux:
 | JP1 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC0, `i2c@10c02a00`) |
 | JP2 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC1, `i2c@10c02b00`) |
 | the board's I2C bus with the fan controller and the HDMI transmitter | I2C bus 0: the fan controller gets its kernel driver (`amc6821`); the HDMI transmitter is set up by a script |
-| HDMI socket | 1920x1080, 60 Hz video from the frame buffer at 0xBF000000 |
+| HDMI socket | 1920x1080, 60 Hz video from LPDDR4B |
 | user LEDs 0 to 2 (they light on a low level) | diagnostics: 0 pixel clock PLL locked, 1 PLL lost lock since load, 2 the video block ran out of data in the last half second. Healthy: LED 0 off, 1 and 2 on. |
 
 The header signals are 3.3 V logic. On both headers pin 11 is 5 V and pin 12 is ground;
@@ -100,13 +100,13 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `tcl/export_connections.tcl` | Passes those connections up the three levels of the design |
 | `tcl/hps_settings.tcl`, `hps-settings.txt`, `BOOT_NAME` | The SoC settings as Platform Designer reports them, the record of them, and their name (`base`): see "The SoC settings" below |
 | `tcl/sys_pll.tcl` | Sets the system PLL's reference to the 50 MHz the board gives it (Altera's port of the design left it at 100 MHz, so the "100 MHz" system clock ran at 50 MHz) |
-| `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and a port on system RAM (the SoC's FPGA-to-SDRAM bridge) for the video block |
-| `tcl/hdmi_f2s.tcl` | Puts Altera's adapter in front of that memory port; without its marker the SoC refuses the reads |
+| `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and an Avalon read port for the video block |
+| `tcl/lpddr4b.tcl` | Configures the FPGA memory controller and connects the full HPS-to-FPGA bridge and the video reader to it |
 | `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The registers of eth0's PTP clock controller (behind the lightweight bridge at 0x20010100), and its PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
-| `tcl/no_niosv_fabric.tcl`, `tcl/no_niosv_base.tcl` | Take out two parts of Altera's example that nothing here uses: its Nios V processor, which tests the bridges, and a 256 KB memory on the full HPS-to-FPGA bridge. Between them they took 261 of the device's 358 M20K memory blocks: the base now uses 40, all the video block's. The bridges stay, as the SoC settings have them: the full HPS-to-FPGA bridge with nothing on it, and the FPGA-to-HPS bridge, which Quartus will not have unconnected, tied off in the top level with nothing ever asked. |
+| `tcl/no_niosv_fabric.tcl`, `tcl/no_niosv_base.tcl` | Remove Altera's Nios V processor and on-chip test memory. Export the full HPS-to-FPGA bridge to the memory controller. The top level ties off the unused FPGA-to-HPS and FPGA-to-SDRAM ports. |
 | `top-level.patch` | The changes to the four files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints, and the makefile fragment that built the Nios V's firmware |
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
-| `src/hdmi_scanout.sv` | The video block: generates the 1080p60 video timing and reads the frame buffer from system RAM. Its header comment describes it. |
+| `src/hdmi_scanout.sv` | The video block: generates the 1080p60 video timing and reads the frame buffer from LPDDR4B. Its header comment describes it. |
 | `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives eth0 its output. Its header comment describes it and its registers. |
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
 | `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | The PLL's 10 MHz reference clock, read before the PLL's own constraints so that they make its 400 MHz clock from it; the controller's synchronisers |
@@ -308,15 +308,51 @@ so that `de25-fpga` on the board can tell which core is running.
 
 ### The video block when the memory is busy
 
-The video block reads the frame buffer from the memory the CPU is using, about 500 MB every
-second, and keeps 4096 words (220 microseconds of video) in a FIFO so that a delay on the
-memory port does not show. When the FIFO does run empty, the words that are not there in
-time are shown black, 8 pixels each, and thrown away when they arrive; the picture goes on
+The video block reads about 500 MB/s from LPDDR4B, the FPGA's own 1 GiB chip. Linux
+accesses the same chip through the first window of the full HPS-to-FPGA bridge. The frame
+buffer starts at the beginning of that window. The video reader uses the low 30 address
+bits as a byte offset into the chip. Its port takes addresses in 32-byte words.
+
+`tcl/lpddr4b.tcl` reproduces the settings of Terasic's revision B demonstration
+`RTL_LPDDR4_AXI4_Test`, upgraded to Quartus 26.3. The instance for chip B in
+`EMIF_Qsys.qsys` uses the file named `EMIF_Qsys_emif_ddr4a_0.ip`. The data pins are
+wired in a different order on each chip. The EMIF calibrates from its own reference
+clock. Calibration can take several seconds. A reset bridge waits for both the system
+and the memory controller to be ready, then releases the video reader, its Avalon port
+and the shared memory bridge together on the 100 MHz system clock. The memory bridge
+holds `waitrequest` high during reset, so a CPU request can wait for calibration.
+The demonstration also reads calibration status for an LED. The base uses the controller's
+ready signal directly.
+
+The 128-bit HPS bridge uses eight bits for AXI transaction IDs. The 256-bit memory port
+accepts seven. Platform Designer keeps the CPU's IDs on the HPS side. Video and CPU
+requests compete for the same Avalon bridge (`h2f_ram`), with four shares for video
+and one for the CPU. The bridge limits bursts to 16 words.
+
+Both readers must reach the memory controller with the same AXI ID. The generated
+AXI adapter remembers the length of each read burst in a FIFO. With separate IDs,
+AXI allows a short CPU read to finish ahead of an earlier 16-word video read. In
+simulation this made the adapter count a response against the wrong burst. Putting
+the arbiter on the input of the Avalon bridge gives the AXI adapter one requester,
+so reads complete in the order the adapter expects.
+
+The response FIFOs on both sides of `h2f_ram` use embedded memory. With the
+Platform Designer default of register storage, the LPDDR4B write-response FIFO
+and the bridge response FIFO together took about 9,300 ALMs in the first build.
+With embedded memory and the shared bridge, Quartus 26.3 reports about 42 ALMs
+for the two queues and 4,796 ALMs and 64 M20K blocks for the whole design.
+The fitter's resource report lists the two queues as `write_rsp_fifo` and
+`h2f_ram_s0_agent_rsp_fifo`.
+
+The reader buffers 4096 words (220 microseconds of video) in a FIFO. When the FIFO runs
+empty, the words that are missing are shown black, 8 pixels each, and thrown away
+when they arrive. The picture goes on
 at the right place as soon as the memory has caught up, in the same frame. (Up to base 0.6
 the rest of the frame was black.)
 
-It ran empty, with the SoC as it comes out of reset, while the CPU was moving a great deal of
-memory: on one board, in 14 of 1810 frames while `sort -S 400M` sorted 30 million numbers,
+Through base 0.7 the video block read from system RAM. It ran empty while the CPU moved
+a great deal of memory. On one board it ran empty in 14 of 1810 frames while `sort -S 400M`
+sorted 30 million numbers,
 and in 181 of 1217 with three processes copying 48 MB blocks without pause; in none while
 compressing on four cores, writing to the card, reading files, or scrolling the console. In
 every case the memory port kept answering (no gap between words longer than 35
@@ -331,6 +367,17 @@ urgency 2 and at 3 (written through BL31 from the boot script and read back, 12 
 reset, and three copying processes as many as before. Not tried: lowering the urgency of the
 CPU's own ports. If such a setting is ever wanted, the place for it is the SPL's device tree
 (`intel,socfpga-secreg` nodes), which is in the flash.
+
+With the frame buffer in LPDDR4B, a board test on 13 December 2026 compared the
+HDMI output with the expected pixels using `tools/hdmi-capture-test.py` and an MS2109.
+It samples about five of the 60 frames per second.
+
+| Test | Result |
+|---|---|
+| Ten frames per test picture at the usual −0.8 ns clock delay | All 41,472,000 pixels matched |
+| Sweep of all eight delays, five frames per picture | Errors at +0.8 and +1.2 ns. The other six settings passed |
+| `soak 90 --load`, three processes copying 48 MiB each while another read and rewrote the frame buffer about three times a second | All 453 captured frames matched |
+| `seq 30000000 \| LC_ALL=C sort -S 400M > /dev/null` while displaying the grey test picture | All 155 frames captured in 30.8 seconds matched |
 
 ### The applied design, kept in its own repository
 
@@ -422,7 +469,7 @@ statement reached. Change the controller only with both passing.
 fpga/sim/run.sh
 ```
 
-About a minute, with Icarus Verilog in a small container; no Quartus and no board. It checks the
+Icarus Verilog runs locally if installed, otherwise in a small container. It checks the
 raster against CEA-861, the position of every pixel, and the memory requests, with options for
 a slow, stalled or bursty memory (see the top of `sim/tb_hdmi_scanout.sv`). A good run ends
 with `RESULT: raster errors 0, memory errors 0, wrong pixels 0, ...`. Change the video block
@@ -433,9 +480,23 @@ only with this passing first.
 ```
 fpga/formal/run.sh          # seconds
 fpga/formal/run.sh all      # also the long ones, side by side
+lean/check.sh               # address arithmetic, with Lean and Lake
 ```
 
-The same tools as for eth0's clock controller. What the video block does when the memory is
+SymbiYosys uses the same tools as for eth0's clock controller. With the production
+raster and FIFO, `reader` proves that every burst stays inside both the frame and LPDDR4B,
+the next address advances by one burst, and a stalled request stays put. The memory
+can reset at any time and the pixel side can request a restart or report any FIFO
+position. `memcover` reaches the first read, a stalled second read and a return to the
+first address after a reset interrupts a request.
+
+`lean/Scanout.lean` proves the address calculation separately. For any aligned frame
+that fits the bridge window, the bit slice in the reader gives the starting word,
+every byte maps back to its Linux address, and a whole burst within that frame fits
+the chip. The overlay build checks the hypotheses about the frame. The reader proof
+checks the RTL against an independent calculation by subtraction.
+
+What the video block does when the memory is
 late (a word not there in time is shown black and thrown away when it arrives, and the
 picture goes on at the right place) is checked with a small raster and a small FIFO:
 
@@ -456,9 +517,10 @@ picture goes on at the right place) is checked with a small raster and a small F
   running out and going on in the same frame, and (`samecover`) a whole frame after one that
   ran out.
 
-`run.sh` runs `prove` and `pixcover`; `run.sh all` the rest too. Side by side on one machine
+`run.sh` runs `reader`, `memcover`, `prove` and `pixcover`. `run.sh all` adds the whole-block
+checks. Side by side on one machine
 they took: `samecover` 4 minutes, `cover` 13, `same` 15, `good` 33, `bmc` 2 hours 40 minutes
-and `relock` 3 hours. A reset of the memory side in mid-run is not modelled.
+and `relock` 3 hours. The whole-block checks assume no memory reset in mid-run.
 A cover task that does not reach all its statements is a failure: the first versions of the
 two-clock checks passed with clocks that never ran. Change the video block only with
 `run.sh` and the simulation passing, and `run.sh all` before a release.

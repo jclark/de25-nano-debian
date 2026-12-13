@@ -80,15 +80,16 @@ qs shell_subsys.qsys "$here/tcl/export_connections.tcl" u_hps_subsys
 qs baseline_top.qsys "$here/tcl/export_connections.tcl" u_shell_subsys
 # The system PLL: its reference is 50 MHz on this board, not the 100 MHz Altera set.
 qs ip/shell_subsys/sys_pll.ip "$here/tcl/sys_pll.tcl"
-# HDMI: a 148.5 MHz pixel clock, and a port on system RAM for the video block.
+# HDMI: a 148.5 MHz pixel clock, and a read port on LPDDR4B for the video block.
 qs baseline_top.qsys "$here/tcl/hdmi_base.tcl"
-qs baseline_top.qsys "$here/tcl/hdmi_f2s.tcl"
 # eth0's PTP reference clock from a header pin: the controller's registers, and its PLL.
 qs fabric_subsys.qsys "$here/tcl/ptp_refclk_fabric.tcl"
 qs baseline_top.qsys  "$here/tcl/ptp_refclk_base.tcl"
 # Altera's example Nios V processor and on-chip memory: taken out.
 qs fabric_subsys.qsys "$here/tcl/no_niosv_fabric.tcl"
 qs baseline_top.qsys  "$here/tcl/no_niosv_base.tcl"
+# The full HPS-to-FPGA bridge and the video block share the FPGA memory.
+qs baseline_top.qsys  "$here/tcl/lpddr4b.tcl"
 
 # 2. The added files.
 mkdir -p src sim ext

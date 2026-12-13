@@ -12,13 +12,13 @@
 //    clock with the 1080p60 parameters of Terasic's vpg.v, and compares DE, HSYNC and VSYNC with
 //    this block's clock by clock over one frame, both lined up on the leading edge of VSYNC.
 //
-// Run: sim/run.sh   (Icarus Verilog in the de25-sim container)
+// Run: sim/run.sh   (Icarus Verilog)
 `timescale 1ps/1ps
 module tb;
     localparam int HT = 2200, VT = 1125, HA = 1920, VA = 1080;
     localparam int HFP = 88, HSW = 44, HBP = 148, VFP = 4, VSW = 5, VBP = 36;
     localparam int FRAME = HT * VT;
-    localparam logic [26:0] FB_WORD0 = 27'h5F8_0000;      // 0xBF000000 / 32
+    localparam logic [26:0] FB_WORD0 = 0;      // first word of LPDDR4B
     localparam int FRAME_WORDS = HA * VA / 8;
 
     parameter int FIFO_AW = 12;           // override: iverilog -Ptb.FIFO_AW=7
@@ -38,7 +38,8 @@ module tb;
     always #5000 mem_clk = ~mem_clk;        // 100 MHz
     initial begin
         #123456 pll_locked = 1;
-        #234567 mem_reset_n = 1;
+        // LPDDR4B can finish calibration after the first flush is already pending.
+        #150_000_000 mem_reset_n = 1;
     end
     // +relock=1: the pixel PLL loses lock for 2 us in the middle of the 2nd frame;
     // +memreset=1: the memory side is reset for 2 us in the middle of the 2nd frame.
@@ -96,8 +97,15 @@ module tb;
         return w;
     endfunction
 
+    // xorshift32 gives both simulators the same stalls for a given seed.
+    bit [31:0] rng = 0;
     always @(posedge mem_clk) begin
+        if (rng == 0) rng = seed == 0 ? 1 : seed;
+        rng ^= rng << 13;
+        rng ^= rng >> 17;
+        rng ^= rng << 5;
         // request side
+        if (!mem_reset_n && mem_read && !memreset) $fatal(1, "read before memory ready");
         if (mem_read && !mem_waitrequest) begin
             bursts <= bursts + 1;
             if (mem_burstcount != 5'd16) begin
@@ -110,7 +118,7 @@ module tb;
                 stall_cnt = stall * 100;                   // 100 memory clocks a microsecond
                 $display("memory model: stalling for %0d us at the last burst of frame %0d", stall, frame_starts);
             end
-            if (bstall != 0 && stall_cnt == 0 && ($urandom(seed) % 270) == 0) stall_cnt = bstall * 100;
+            if (bstall != 0 && stall_cnt == 0 && (rng[31:16] % 270) == 0) stall_cnt = bstall * 100;
             if (mem_address == FB_WORD0) begin
                 frame_starts++;
                 if (frame_words_req != 0 && frame_words_req != FRAME_WORDS) begin
@@ -128,7 +136,7 @@ module tb;
             q_tail = q_tail + 10'd1;
             if (q_tail == q_head) begin mem_errors++; $display("MEM ERROR: more than 1023 bursts outstanding"); end
         end
-        mem_waitrequest <= stress ? (($urandom(seed) % 4) == 0) : 1'b0;
+        mem_waitrequest <= stress ? (rng[1:0] == 0) : 1'b0;
         if (mem_read && mem_waitrequest) waited <= waited + 1;
 
         // response side
@@ -136,13 +144,13 @@ module tb;
         if (stall_cnt > 0) stall_cnt--;
         else if (q_head != q_tail) begin
             if (lat > 0) lat--;
-            else if (!stress || ($urandom(seed) % 5) != 0) begin
+            else if (!stress || (rng[9:2] % 5) != 0) begin
                 mem_readdata      <= word_at(q_addr[q_head] + 27'(q_word));
                 mem_readdatavalid <= 1'b1;
                 words <= words + 1;
                 if (q_word == 15) begin
                     q_word = 0; q_head = q_head + 10'd1;
-                    lat = stress ? ($urandom(seed) % 12) : 2;
+                    lat = stress ? (rng[15:10] % 12) : 2;
                 end else q_word++;
             end
         end
@@ -167,7 +175,10 @@ module tb;
         end
     endtask
 
-    always @(posedge pix_clk) begin
+    // Ignore power-up values before the PLL has locked for the first time.
+    bit started = 0;
+    always @(posedge pix_clk) if (pll_locked) started <= 1;
+    always @(posedge pix_clk) if (started) begin
         t <= t + 1;
         de_q <= vid_de; hs_q <= vid_hs; vs_q <= vid_vs;
 
@@ -315,12 +326,16 @@ module tb;
 `endif
             $display("RESULT: raster errors %0d, memory errors %0d, wrong pixels %0d, black pixels %0d, non-zero outside DE %0d",
                      ras_errors, mem_errors, wrong_total, black_total, blank_total);
+            if (!relock && !memreset &&
+                (ras_errors || mem_errors || wrong_total || blank_total ||
+                 (!stall && !bstall && black_total)))
+                $fatal(1, "scan-out mismatch");
             $finish;
         end
     end
     initial begin
-        #(64'd6734 * FRAME * 8);
-        $display("TIMEOUT: no end of run after 8 frame times; frame_no=%0d", frame_no);
-        $finish;
+        #1;  // read +frames first
+        #(64'd6734 * FRAME * (frames + 3));
+        $fatal(1, "TIMEOUT: frame_no=%0d", frame_no);
     end
 endmodule

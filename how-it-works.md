@@ -76,7 +76,7 @@ Altera configures this chip in two phases, in what it calls HPS boot first mode:
 6. Linux starts with partition 2 as its root. In stage 2 a udev rule sets the fan curve and a
    unit sets up the HDMI transmitter.
 
-The addresses, all in the board's 1 GB of RAM, which starts at 0x80000000:
+Boot addresses in the SoC's 1 GB of RAM, which starts at 0x80000000:
 
 | Address | Use | Set in |
 |---|---|---|
@@ -84,7 +84,6 @@ The addresses, all in the board's 1 GB of RAM, which starts at 0x80000000:
 | 0x86000000 | The device tree | U-Boot's configuration (`fdt_addr_r`) |
 | 0x87000000 | Each overlay, while it is applied | `boot.scr` (`fdtoverlay_addr_r`) |
 | 0x90000000 | The kernel is unpacked here first | `boot.scr` (`kernel_comp_addr_r`; `kernel_comp_size` limits the compressed kernel to 32 MB) |
-| 0xBF000000 | The HDMI frame buffer, 8 MB, in stage 2 | The base core and its overlay |
 
 ### Keeping the pieces in step
 
@@ -276,25 +275,25 @@ different clock from `internal` there, only the path a 10 MHz pin falls back to.
 
 ### HDMI
 
-HDMI output is a scan-out of a frame buffer in system RAM: logic in the FPGA reads the frame
-buffer and drives the board's HDMI transmitter. Linux uses it as a `simple-framebuffer`
-(`/dev/fb0`); there is no DRM driver. The mode is fixed at 1920x1080, 60 Hz.
+The board has two LPDDR4 chips. Linux runs in LPDDR4A. The FPGA keeps the picture
+in LPDDR4B and reads it out at 1920x1080, 60 Hz. Linux writes pixels through the full
+HPS-to-FPGA bridge. It still uses a `simple-framebuffer` (`/dev/fb0`).
 
 ```mermaid
 flowchart LR
-  con["Linux console,<br/>programs using /dev/fb0"] --> fb[("frame buffer:<br/>8 MB of system RAM<br/>at 0xBF000000")]
+  con["Linux console,<br/>programs using /dev/fb0"] --> bridge["HPS-to-FPGA bridge"] --> fb[("frame buffer<br/>in LPDDR4B")]
   fb --> vb["video block<br/>in the FPGA"] --> tx["HDMI transmitter<br/>chip, ADV7513"] --> mon["monitor"]
-  ov["device tree overlay"] -. "reserves and describes" .-> fb
+  ov["device tree overlay"] -. "describes" .-> fb
   init["de25-hdmi-init,<br/>at boot"] -. "sets up, over I2C" .-> tx
 ```
 
 | Part | Where it is | What it does |
 |---|---|---|
-| Frame buffer | 8 MB of system RAM at 0xBF000000, reserved | Holds one frame: 1920x1080 pixels, 32 bits per pixel (`x8r8g8b8`) |
-| Video block, `fpga/src/hdmi_scanout.sv` | In the base core (`fpga.rbf`) | Generates the 1080p60 video timing from a 148.5 MHz pixel clock, and reads the frame buffer from system RAM once per frame through the SoC's FPGA-to-SDRAM bridge. It has no registers: it runs as soon as the core image is loaded. |
+| Frame buffer | Start of LPDDR4B | Holds one frame: 1920x1080 pixels, 32 bits per pixel (`x8r8g8b8`) |
+| Video block, `fpga/src/hdmi_scanout.sv` | In the base core (`fpga.rbf`) | Generates the 1080p60 video timing from a 148.5 MHz pixel clock, and reads the frame buffer once per frame. Reads start when the memory controller is ready. |
 | HDMI transmitter, ADV7513 | A chip on the board | Converts the FPGA's parallel RGB, sync and clock signals to HDMI |
 | `de25-hdmi-init` and its systemd unit | `/usr/sbin`, from `de25-nano-fpga-tools` | Configures the transmitter over I2C at every boot; the I2C bus reaches the chip through the FPGA, and the unit runs only when the core's overlay has enabled that bus's controller. The output is always enabled and the monitor's EDID is not read. |
-| Device tree overlay, `fpga.dtbo` | On the card | Reserves the 8 MB, and describes the frame buffer in a `simple-framebuffer` node |
+| Device tree overlay, `fpga.dtbo` | On the card | Describes the bridge window used by the `simple-framebuffer` node. No system RAM is reserved for video. |
 | Kernel | `CONFIG_FB_SIMPLE`, from the config fragment | Provides `/dev/fb0` from that node |
 | Boot menu | `console=tty0` | Puts the text console on the frame buffer |
 

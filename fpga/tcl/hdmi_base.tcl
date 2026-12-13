@@ -1,8 +1,6 @@
 # Platform Designer part of the HDMI video path, added to baseline_top.qsys:
 #  - a 148.5 MHz pixel clock PLL fed from the board's 50 MHz CLOCK2_50 (1920x1080 at 60 Hz);
-#  - an address span extender in front of the SoC's FPGA-to-SDRAM port (40-bit address, 256-bit
-#    data), exported to the top level, where src/hdmi_scanout.sv reads the frame buffer through it.
-# Altera's self-test master is disconnected from that port: it takes one master.
+#  - an Avalon port for the video block's reads from LPDDR4B (connected in lpddr4b.tcl).
 # Run: qsys-script --quartus-project=top.qpf --system-file=baseline_top.qsys --script=hdmi_base.tcl
 package require qsys
 proc setp {k v} { if {[catch {set_component_parameter_value $k $v} e]} { puts "SKIP $k: $e" } }
@@ -34,13 +32,9 @@ setp ENABLE_SLAVE_PORT false
 setp MAX_PENDING_READS 64
 done hdmi_span
 
-remove_connection u_fabric_subsys.f2sdram_bridge_adapter/u_shell_subsys.f2sdram
 add_connection hdmi_refclk.out_clk hdmi_pll.refclk
 add_connection u_shell_subsys.system_reset_n hdmi_pll.reset
 add_connection u_shell_subsys.system_clock hdmi_span.clock
-add_connection u_shell_subsys.system_reset_n hdmi_span.reset
-add_connection hdmi_span.expanded_master u_shell_subsys.f2sdram
-set_connection_parameter_value hdmi_span.expanded_master/u_shell_subsys.f2sdram baseAddress 0x0
 
 add_interface hdmi_clk50 clock sink
 set_interface_property hdmi_clk50 EXPORT_OF hdmi_refclk.in_clk
