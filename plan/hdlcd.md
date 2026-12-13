@@ -141,11 +141,17 @@ Stage two, on top:
 
 ## The pixel clock
 
-The transmitter's limit makes 1080p60 the largest mode, and 1080p60 needs the 148.5 MHz the
-design already makes. So the clock is a `fixed-clock` at 148.5 MHz, and that is the end state,
-not a first step: HDLCD asks the clock for each mode's rate and refuses a mode whose clock
-would be more than 0.1% off (`hdlcd_crtc.c`), so it accepts 1080p60 and 1080p50 and nothing
-else, and a monitor is offered 1080p60 from its EDID.
+The design supplies a `fixed-clock` at 148.5 MHz for 1080p60. The ADV7511 driver
+detects the monitor and reads its EDID. Without a transmitter interrupt, DRM polls
+for connection changes. HDLCD rejects a mode if the available clock differs from
+the requested rate by more than 0.1% (`hdlcd_crtc.c`). DRM applies this check both
+when filtering the monitor's modes and when a program requests a mode explicitly.
+
+Several timings share 148.5 MHz, including 1080p60, 1080p50 and 720p120.
+All pass the clock check. The step 4 hardware always generates 1080p60, so
+selecting 1080p50 still gives 60 Hz. A different resolution can also give the
+wrong picture. If none of the monitor's modes pass validation, DRM has no mode
+to select automatically.
 
 Smaller modes need other clocks, and matter only for a monitor that cannot show 1080p60.
 Mainline has no driver that sets an Agilex 5 PLL. If they are ever wanted, without writing
