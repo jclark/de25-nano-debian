@@ -3,8 +3,9 @@
 Stage one combines steps 1 and 2 in one core. Linux and the 1080p60 reader share
 LPDDR4B through the full bridge and the memory controller. The board tests are described
 in [the FPGA notes](../fpga/README.md#the-video-block-when-the-memory-is-busy).
-Stage two starts at step 3 below. The first HDLCD implementation covers steps 3 and 4.
-Step 5 follows a board test of the fixed raster.
+The first HDLCD implementation covers steps 3 and 4. The fixed 1080p60 core passed
+its [board test](#fixed-1080p60-board-test). Next come programmable timings at
+148.5 MHz and finally programmable pixel clocks.
 
 The alternative to both is to keep the frame buffer in the SoC's memory, for which
 [rgb888.md](rgb888.md) is the one improvement on offer. This plan does not build on RGB888.
@@ -153,10 +154,10 @@ selecting 1080p50 still gives 60 Hz. A different resolution can also give the
 wrong picture. If none of the monitor's modes pass validation, DRM has no mode
 to select automatically.
 
-Smaller modes need other clocks, and matter only for a monitor that cannot show 1080p60.
-Mainline has no driver that sets an Agilex 5 PLL. If they are ever wanted, without writing
-one: a few fixed rates behind `gpio-mux-clock`, several outputs of one PLL and a mux that
-does not glitch, chosen through a GPIO. 148.5, 74.25 and 27 MHz come from one PLL, which
+Modes such as 720p60 need other clocks. One possibility is to generate several
+outputs from one PLL and select between them using a glitch-free clock mux and
+the kernel's `gpio-mux-clock` driver. Each instance selects between two inputs.
+148.5, 74.25 and 27 MHz come from one PLL, which
 gives 1080p, 720p and 480p/576p. The VESA rates (65, 40, 25.175 MHz) do not, and a second
 PLL is hard to place (`fpga/README.md` on PLL sites).
 
@@ -185,16 +186,37 @@ Stage two, HDLCD:
    148.5 MHz clock, and the transmitter's node, in place of the `simple-framebuffer`. That
    gives DRM, EDID, monitor detection and changing buffers without tearing at 1080p, and
    skips the legacy set-up script. **Stop here and try it on a board.**
-5. Timing from the registers and the reader a line at a time: the timing registers, the
-   polarities, pitch and alignment, so that the block does what the driver's registers say
-   and not only what 1080p60 happens to need.
-6. If wanted: the transmitter's interrupt pin; the other pixel formats; smaller modes
-   through a clock mux (above).
+5. Keep the 148.5 MHz clock. Use the timing, polarity, pitch and alignment registers
+   for the progressive modes the driver accepts at that clock. Test 1080p at 48,
+   50 and 60 Hz, 720p at 100 and 120 Hz, and 1280×960 at 85 Hz. The driver can
+   also accept custom timings. Bound the reads to the programmed picture.
+6. Add programmable pixel clocks for modes such as 720p60. The transmitter's
+   interrupt pin and additional pixel formats are separate options.
 
 Rough sizes, as work for a person: step 1 a few days, step 2 a day or two, step 3 half a
 day, step 4 about a week, step 5 one to two weeks, and a few days for the documents, tools
 and tests. Each FPGA build takes about 15 minutes, the long formal checks three hours, and
 every test on a board is an install and a restart.
+
+## Fixed 1080p60 board test
+
+On 13 December 2026 a one-time boot used the base 0.9 design and the kernel
+with the two upstream fixes. The boot command line masked the older HDMI
+set-up service and left the mode unspecified. Linux read the MS2109's EDID,
+filtered out its preferred 720p60 and selected 1080p60. The console used
+XRGB8888 in LPDDR4B. Closing the capture stream disabled the output. Opening
+it again brought back 1080p60 automatically.
+
+DRM reported 240 consecutive page flips at 59.9998 Hz with no missed frames.
+At five samples a second the capture device saw the same buffer on each sample.
+A second test switched buffers more slowly. The 30 samples included 16 dark
+and 14 light frames, with no split frame. Ten captures of each test picture
+matched all 41,472,000 pixels.
+
+With `soak 90 --load`, three processes copied memory while another rewrote the
+frame buffer four times a second. All 453 captured frames matched. The HDLCD
+driver counted 14,060 completed frame reads across the tests, with zero
+underruns and zero bus errors.
 
 ## What else it touches
 

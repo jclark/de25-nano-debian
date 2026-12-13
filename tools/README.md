@@ -61,7 +61,8 @@ python3 hdmi-capture-test.py BOARD soak 600     # a still picture for 600 s, eve
 ```
 
 It keeps the capture stream open throughout the test because closing it disconnects the
-MS2109's HDMI input. It waits up to 20 seconds for the console to appear and saves the
+MS2109's HDMI input. With HDLCD, `/dev/fb0` can remain present while HDMI is off.
+The tool waits up to 20 seconds for the output to come back before saving the
 picture in a private directory under `/var/tmp` on the board.
 It writes pictures into the frame buffer, captures them, and compares every pixel with what
 the capture device should give. One picture toggles one of the 24 data wires at a time, at

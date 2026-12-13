@@ -73,9 +73,11 @@ class Board:
         if r.returncode: sys.exit('on the board, "%s" failed: %s' % (cmd, r.stderr.decode().strip()))
         return r.stdout.decode().strip()
     def save(self):
-        # HDLCD polls for a connected monitor. Give it a poll interval after capture starts.
-        self.run('for i in $(seq 1 20); do test ! -e /dev/fb0 || exit 0; sleep 1; done; '
-                 'echo "no /dev/fb0 after 20 seconds" >&2; exit 1')
+        # DRM keeps fb0 across unplug. Wait for polling to enable the output again.
+        self.run('for i in $(seq 1 20); do '
+                 'if test -e /dev/fb0 && { test ! -e /sys/firmware/devicetree/base/soc@0/hdlcd@20010400 '
+                 '|| grep -qsx enabled /sys/class/drm/card*-HDMI-A-*/enabled; }; then exit 0; fi; '
+                 'sleep 1; done; echo "no active HDMI frame buffer after 20 seconds" >&2; exit 1')
         self.blink = self.run('cat /sys/class/graphics/fbcon/cursor_blink')
         self.saved = self.run('mktemp -d /var/tmp/hdmi-capture.XXXXXXXX') + '/fb'
         self.run('sudo -n head -c %d /dev/fb0 > %s && echo 0 | sudo -n tee /sys/class/graphics/fbcon/cursor_blink'
