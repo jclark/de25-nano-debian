@@ -367,6 +367,14 @@ card_is_uboot || bad "flash-write did not put U-Boot on the card"
 [ "$(cat "$fat/emac0-clock.txt")" = "emac0_clock=jp1-3" ] && cmp -s "$lib/emac0-fpga-clock.dtbo" "$ov" && no_old ||
     bad "flash-write put U-Boot on the card without taking the setting over"
 ok "flash-write, when it puts U-Boot on the card, takes the setting over too"
+old jp1-3 yes no; blob "$u/boot.scr" 128     # an interrupted upgrade: the installed U-Boot is 0.7
+fpga flash-write --yes base </dev/null >/dev/null 2>&1 || true
+card_is_uboot || bad "flash-write did not put U-Boot on the card"
+[ -f "$fat/eth0-clock.txt" ] && [ -f "$t/boot/dtbo/eth0-fpga-clock.dtbo" ] ||
+    bad "the takeover finished although the boot script on the card reads only the old names"
+ok "with an older U-Boot put on the card, the old names stay for its boot script"
+mkuboot; fpga hook u-boot >/dev/null; no_old || bad "the takeover did not finish with the new U-Boot"
+ok "and the takeover finishes once the new U-Boot is on the card"
 fpga set emac0-clock internal >/dev/null
 blob "$u/boot.scr" 128; cp "$u/boot.scr" "$fat/boot.scr"    # an installed 0.7, on the card too
 refuse "set: refused while the boot script on the card does not read emac0-clock.txt" -- fpga set emac0-clock board

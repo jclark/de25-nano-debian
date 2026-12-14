@@ -185,7 +185,7 @@ packages/build.sh
 Seconds. Check the result:
 
 - `dpkg-deb -I` and `dpkg-deb -c` on each file in `out/packages/`.
-- `packages/fpga-tools/test.sh` ends with `all 118 tests passed`. Run it after any change to
+- `packages/fpga-tools/test.sh` ends with `all 120 tests passed`. Run it after any change to
   the command.
 - On a board: the files of one release (`out/release-<version>/`, not `out/packages/`,
   which can also hold release 0.2's boot package, which they replace):

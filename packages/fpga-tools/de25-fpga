@@ -378,8 +378,12 @@ uboot_redo() {      # the command that puts the installed U-Boot on the card, an
     # failed write to the card leaves; dpkg --configure -a then runs the hook again.
     case $(dpkg-query -W -f='${Status}' de25-nano-u-boot 2>/dev/null) in
     *" installed") echo "sudo dpkg-reconfigure de25-nano-u-boot" ;;
+    *" not-installed"|*" config-files"|"") echo "sudo apt install de25-nano-u-boot" ;;
     *) echo "sudo dpkg --configure -a" ;;
     esac
+}
+card_reads_emac0() { # the boot script on the card reads emac0-clock.txt (de25-nano-u-boot 0.8 on)
+    grep -a -q -F emac0-clock.txt "$fat/boot.scr" 2>/dev/null
 }
 emac0_take_over_start() {
     [ -f "$old_txt" ] || return 0
@@ -397,6 +401,9 @@ emac0_take_over_start() {
 }
 emac0_take_over_finish() {
     [ -f "$old_txt" ] || [ -f "$old_dtbo" ] || [ -f "$old_result" ] || return 0
+    # Only once the boot script on the card reads the new names: the U-Boot put there may be an
+    # older one, during an interrupted upgrade.
+    card_reads_emac0 || return 0
     had=no; [ ! -f "$old_txt" ] || had=yes
     rm -f "$old_dtbo" "$old_result"
     sync
@@ -740,7 +747,7 @@ set)
     need_fat
     # The boot script on the card must be one that reads emac0-clock.txt (from de25-nano-u-boot
     # 0.8 on; the script is text).
-    if [ "$arg" != internal ] && ! grep -a -q -F emac0-clock.txt "$fat/boot.scr" 2>/dev/null; then
+    if [ "$arg" != internal ] && ! card_reads_emac0; then
         fail "the boot script on the SD card does not read this setting (it needs de25-nano-u-boot 0.8 or later): first run $(uboot_redo)"
     fi
     # In an order that, if it stops part-way, never leaves Linux told to take the FPGA's clock
