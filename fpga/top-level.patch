@@ -563,7 +563,7 @@
  
  
  #============================================================
-@@ -304,13 +291,222 @@
+@@ -304,13 +291,223 @@
  set_global_assignment -name BOARD default
  set_global_assignment -name PWRMGT_VOLTAGE_OUTPUT_FORMAT "LINEAR FORMAT"
  set_global_assignment -name PWRMGT_LINEAR_FORMAT_N "-12"
@@ -702,6 +702,7 @@
 +set_location_assignment PIN_DA2 -to hdmi_tx_d[21]
 +set_location_assignment PIN_CP1 -to hdmi_tx_d[22]
 +set_location_assignment PIN_CU2 -to hdmi_tx_d[23]
++set_global_assignment -name SYSTEMVERILOG_FILE src/video_scanout.sv
 +set_global_assignment -name SYSTEMVERILOG_FILE src/hdmi_scanout.sv
 +set_global_assignment -name SYSTEMVERILOG_FILE src/hdlcd_regs.sv
  set_global_assignment -name IP_FILE ip/fabric_subsys/ptp_ref_bridge.ip
@@ -799,19 +800,19 @@
 +# the system clock. The crossings are a gray-coded FIFO and two-stage synchronisers; the FIFO
 +# word is stable when the pixel side reads it. (By register name: the pixel clock is not yet
 +# defined when this file is read, so it cannot be named in a clock group here.)
-+set_false_path -to [get_registers {*u_hdmi_scanout|rgray_m1[*]}]
-+set_false_path -to [get_registers {*u_hdmi_scanout|wgray_p1[*]}]
-+set_false_path -to [get_registers {*u_hdmi_scanout|flush_m1}]
-+set_false_path -to [get_registers {*u_hdmi_scanout|miss_m1}]
-+set_false_path -to [get_registers {*u_hdmi_scanout|pix_rst_sr[*]}]
-+set_false_path -to [get_registers {*u_hdmi_scanout|ack_p1}]
++set_false_path -to [get_registers {*u_video_scanout|rgray_m1[*]}]
++set_false_path -to [get_registers {*u_video_scanout|wgray_p1[*]}]
++set_false_path -to [get_registers {*u_video_scanout|flush_m1}]
++set_false_path -to [get_registers {*u_video_scanout|miss_m1}]
++set_false_path -to [get_registers {*u_video_scanout|pix_rst_sr[*]}]
++set_false_path -to [get_registers {*u_video_scanout|ack_p1}]
 +# COMMAND holds timing stable through the pixel reset synchroniser and
 +# until stop. Only the first stage samples the asynchronous bus.
-+set_false_path -to [get_registers {*u_hdmi_scanout|timing_p1[*]}]
++set_false_path -to [get_registers {*u_video_scanout|timing_p1[*]}]
 +# The FIFO word is written on the memory clock and read by the pixel side when it is stable. Cut
 +# that crossing by its launch clock. (Cutting it by the name fifo_mem also cut the path from the
 +# RAM's read-address registers, which are on the pixel clock and must be timed: review, 2026-11-13.)
-+set_false_path -from $MAIN_CLOCK -to [get_registers {*u_hdmi_scanout|vid_d[*]}]
++set_false_path -from $MAIN_CLOCK -to [get_registers {*u_video_scanout|vid_d[*]}]
 +# HDMI diagnostic on LED 2 comes from the pixel clock domain; an LED needs no timing.
 +set_false_path -to [get_ports {fpga_user_leds[2]}]
 --- a/project_config.mk

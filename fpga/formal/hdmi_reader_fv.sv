@@ -39,12 +39,13 @@ module hdmi_reader_fv (
     wire [33:0] frame_end = 34'(base) + (HEIGHT-1)*pitch + bytes;
     wire allowed = width_px != 0 && width_px <= 4096 && pitch >= bytes &&
                    base >= dut.FB_BASE && frame_end <= limit;
-    wire [31:0] rows = 32'(dut.rows_left);
+    wire [31:0] rows = 32'(dut.u_video_scanout.rows_left);
     wire [31:0] row_addr = base + (HEIGHT-rows)*pitch;
-    wire [31:0] first = (row_addr - (1 << 30)) / 32;
-    wire [31:0] stop = (row_addr - (1 << 30) + bytes + 31) / 32;
-    wire [31:0] next_word = 32'(dut.next_addr);
-    wire [31:0] left = 32'(dut.words_left);
+    wire [31:0] first = row_addr / 32;
+    wire [31:0] stop = (row_addr + bytes + 31) / 32;
+    wire [31:0] next_word = 32'(dut.u_video_scanout.next_addr);
+    wire [31:0] issued = 32'(dut.req_word);
+    wire [31:0] left = 32'(dut.u_video_scanout.words_left);
     logic past = 0, interrupted = 0;
 
     always_ff @(posedge clk) begin
@@ -55,37 +56,38 @@ module hdmi_reader_fv (
 `endif
         if (events[2]) base <= fb_base;
         if (past) begin
-            if (!$past(reset_n)) P_reset: assert (!read && !dut.armed && !dut.flush_ack);
+            if (!$past(reset_n)) P_reset: assert (!read && !dut.u_video_scanout.armed && !dut.u_video_scanout.flush_ack);
             if (!reset_n && read) interrupted <= 1;
             if ($past(reset_n && read && waitrequest))
                 P_hold: assert (read && address == $past(address) && burst == $past(burst));
 
-            if (events[2]) P_drain: assert (!read && dut.outstanding == 0 && enable && reset_n);
+            if (events[2]) P_drain: assert (!read && dut.u_video_scanout.outstanding == 0 && enable && reset_n);
             if (events[1]) P_reject: assert (!allowed);
-            if (dut.flush_ack || dut.armed) begin
+            if (dut.u_video_scanout.flush_ack || dut.u_video_scanout.armed) begin
                 A_count: assert (rows <= HEIGHT && (allowed || rows == 0));
-                A_pitch: assert (dut.pitch == pitch);
+                A_pitch: assert (dut.u_video_scanout.pitch == pitch);
                 if (rows != 0) begin
-                    A_row: assert (dut.row_addr == row_addr);
+                    A_row: assert (dut.u_video_scanout.row_addr == row_addr);
                     A_range: assert (first <= next_word && left > 0 && next_word + left == stop);
                 end
-                if (dut.flush_ack) begin
+                if (dut.u_video_scanout.flush_ack) begin
                     A_first: assert (!read && rows == (allowed ? HEIGHT : 0));
                     if (allowed) A_start: assert (next_word == first);
                 end
             end
             if (read) begin
                 P_allowed: assert (allowed);
+                P_translate: assert (dut.req_word == (1 << 25) + address);
                 P_burst: assert (burst > 0 && burst <= dut.BURST &&
                                  32'(address) % dut.BURST + burst <= dut.BURST);
                 P_pool: assert (32'(address) >= (dut.FB_BASE - (1 << 30))/32 &&
                                 32'(address) + burst <= (limit - (1 << 30))/32);
                 if (!$past(read)) begin
-                    P_issued: assert ($past(rows) != 0 && address == $past(next_word) &&
-                                      32'(address) + burst <= $past(stop));
-                    if (32'(address) + burst == $past(stop)) begin
+                    P_issued: assert ($past(rows) != 0 && issued == $past(next_word) &&
+                                      issued + burst <= $past(stop));
+                    if (issued + burst == $past(stop)) begin
                         P_row: assert (rows + 1 == $past(rows) && (rows == 0 || next_word == first));
-                    end else P_next: assert (rows == $past(rows) && next_word == 32'(address) + burst);
+                    end else P_next: assert (rows == $past(rows) && next_word == issued + burst);
                 end
             end
             C_invalid: cover (events[1]);

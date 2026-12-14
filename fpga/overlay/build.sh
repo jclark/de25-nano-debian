@@ -12,8 +12,8 @@
 # Linux which core is running: de25-nano,core and de25-nano,boot. U-Boot applies the overlay
 # only when the core image has loaded.
 #
-# The frame buffer's address and size are taken from src/hdmi_scanout.sv, the logic that reads
-# it, so the overlay cannot disagree with the design.
+# The frame buffer's address and size are taken from src/hdmi_scanout.sv, the board adapter.
+# This keeps the overlay in step with the design.
 #
 # Needs dtc (Debian/Ubuntu package device-tree-compiler), sed and a POSIX shell.
 set -eu

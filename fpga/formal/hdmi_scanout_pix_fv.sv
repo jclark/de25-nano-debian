@@ -52,12 +52,12 @@ module hdmi_scanout_pix_fv (
     always_ff @(posedge clk) past <= 1'b1;
     always_ff @(posedge clk) if (!past) assume (!pll_locked);
 
-    wire [15:0] hcnt = dut.hcnt;
-    wire [15:0] vcnt = dut.vcnt;
-    wire [2:0]  px   = dut.px;
-    wire [21:0] late = dut.late;
-    wire rst = dut.pix_rst, bad = dut.bad, show = dut.show, first = dut.first;
-    wire drop = dut.drop, fifo_rd = dut.fifo_rd, restart = dut.restart, word_ok = dut.word_ok;
+    wire [15:0] hcnt = dut.u_video_scanout.hcnt;
+    wire [15:0] vcnt = dut.u_video_scanout.vcnt;
+    wire [2:0]  px   = dut.u_video_scanout.px;
+    wire [21:0] late = dut.u_video_scanout.late;
+    wire rst = dut.u_video_scanout.pix_rst, bad = dut.u_video_scanout.bad, show = dut.u_video_scanout.show, first = dut.u_video_scanout.first;
+    wire drop = dut.u_video_scanout.drop, fifo_rd = dut.u_video_scanout.fifo_rd, restart = dut.u_video_scanout.restart, word_ok = dut.u_video_scanout.word_ok;
     wire active = (32'(hcnt) < HA) && (32'(vcnt) < VA);
 
     // from the first reset of the pixel side on
@@ -85,8 +85,8 @@ module hdmi_scanout_pix_fv (
     always_ff @(posedge clk) if (ok) begin
         A_cnt:   assert (32'(hcnt) < HT && 32'(vcnt) < VT);
         A_px:    assert (px == (active ? hcnt[2:0] : 3'd0));
-        A_none:  assert (dut.none_late == (late == 0));
-        A_flush: assert (!dut.flush_pix || bad);
+        A_none:  assert (dut.u_video_scanout.none_late == (late == 0));
+        A_flush: assert (!dut.u_video_scanout.flush_pix || bad);
         A_stale: assert (!(bad && active && px != 3'd0) || !word_ok);
         if (!bad) begin
             A_slots: assert (32'(g_slots) == by_raster);
@@ -113,8 +113,8 @@ module hdmi_scanout_pix_fv (
     // not vacuous (task pixcover): a word shown after another was late in the same frame; the
     // frame's last word shown with none late; two words late at once; a late word thrown away
     always_ff @(posedge clk) if (ok) begin
-        C_resume: cover (show && dut.ran_out);
-        C_last:   cover (show && hcnt == HA-1 && 32'(g_pops) == FW - 1 && !dut.ran_out);
+        C_resume: cover (show && dut.u_video_scanout.ran_out);
+        C_last:   cover (show && hcnt == HA-1 && 32'(g_pops) == FW - 1 && !dut.u_video_scanout.ran_out);
         C_late2:  cover (late == 22'd2);
         C_drop:   cover (drop);
     end

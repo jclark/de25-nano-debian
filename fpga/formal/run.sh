@@ -1,9 +1,9 @@
 #!/bin/sh
-# Formal checks of src/ptp_refclk.sv (ptp_refclk.sby) and src/hdmi_scanout.sv (hdmi_scanout.sby).
+# Formal checks of the PTP reference clock, display and optional AXI-Lite register adapter.
 # Needs OSS CAD Suite (sby, yosys with the slang plugin, bitwuzla) on the PATH, or in
 # ~/.local/oss-cad-suite. Works in work/formal/.
 #
-# Usage: fpga/formal/run.sh        the tasks that take seconds: all of ptp_refclk's, and the
+# Usage: fpga/formal/run.sh        the tasks that take seconds: PTP, AXI-Lite and the
 #                                  video block's unbounded reader and pixel proofs and covers
 #        fpga/formal/run.sh all    also the video block's bounded checks of the whole block,
 #                                  on one clock and on two; they run side by side and take long
@@ -32,6 +32,8 @@ covered() {   # covered DESIGN TASK HARNESS
 
 for task in prove bmc cover; do one ptp_refclk $task; done
 covered ptp_refclk cover
+for task in prove cover; do one axi_lite_regs $task; done
+covered axi_lite_regs cover
 for task in reader memcover stride stridecover prove pixcover; do one hdmi_scanout $task; done
 covered hdmi_scanout pixcover
 covered hdmi_scanout memcover

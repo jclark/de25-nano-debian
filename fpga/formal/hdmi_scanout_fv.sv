@@ -147,8 +147,8 @@ module hdmi_scanout_fv (
 `endif
 
     // ---------------------------------------------------------------- the pixels
-    wire [15:0] hcnt = dut.hcnt;
-    wire [15:0] vcnt = dut.vcnt;
+    wire [15:0] hcnt = dut.u_video_scanout.hcnt;
+    wire [15:0] vcnt = dut.u_video_scanout.vcnt;
     wire        active = (32'(hcnt) < HA) && (32'(vcnt) < VA);
     logic [23:0] want = '0;             // the number of the pixel now on the outputs
     logic        seen = 1'b0;           // the pixel side has been reset: its outputs mean something
@@ -159,11 +159,11 @@ module hdmi_scanout_fv (
     logic        missed_once = 1'b0;    // some frame so far has had black in it
     always_ff @(posedge pix_clk) begin
         want  <= 24'(32'(vcnt) * HA + 32'(hcnt) + 1);
-        bad_q <= dut.bad || dut.pix_rst;
-        if (dut.pix_rst) seen <= 1'b1;
-        if (dut.pix_rst) begin
+        bad_q <= dut.u_video_scanout.bad || dut.u_video_scanout.pix_rst;
+        if (dut.u_video_scanout.pix_rst) seen <= 1'b1;
+        if (dut.u_video_scanout.pix_rst) begin
             clean <= 1'b0; miss <= 1'b0;
-        end else if (dut.restart) begin
+        end else if (dut.u_video_scanout.restart) begin
             clean <= 1'b1; miss <= 1'b0;
             if (frames != 2'd3) frames <= frames + 1'b1;
         end else if (vid_de && !bad_q && vid_d == 24'h0) begin
@@ -177,12 +177,12 @@ module hdmi_scanout_fv (
         if (vid_de) E1_pix:   assert (vid_d == 24'h0 || vid_d == want);
         else        E1_blank: assert (vid_d == 24'h0);
 `endif
-        C_frame:  cover (clean && !dut.bad && 32'(vcnt) == VA && hcnt == 16'd0);
+        C_frame:  cover (clean && !dut.u_video_scanout.bad && 32'(vcnt) == VA && hcnt == 16'd0);
         C_resume: cover (miss && vid_de && !bad_q && vid_d != 24'h0);
-        C_drop:   cover (dut.drop);
-        C_late2:  cover (dut.late == 22'd2);
+        C_drop:   cover (dut.u_video_scanout.drop);
+        C_late2:  cover (dut.u_video_scanout.late == 22'd2);
 `ifdef SAME
-        C_after:  cover (missed_once && clean && !dut.bad && 32'(vcnt) == VA && hcnt == 16'd0);
+        C_after:  cover (missed_once && clean && !dut.u_video_scanout.bad && 32'(vcnt) == VA && hcnt == 16'd0);
 `endif
     end
 endmodule

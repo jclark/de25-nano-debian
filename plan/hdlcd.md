@@ -267,6 +267,26 @@ rewrote the frame buffer six times a second. All 302 captured frames matched.
 Across the trial the driver counted 9,721 completed frame reads, zero
 underruns and zero bus errors.
 
+## Separating the display controller from the board
+
+Base 0.11 keeps the register map, clocks and external interfaces of 0.10.
+The [two reusable modules](../fpga/README.md#reusing-the-display-controller)
+use full DMA addresses. Only the DE25-Nano adapter translates them into
+LPDDR4B offsets. The optional AXI wrapper uses the same reader.
+
+In a side-by-side simulation against 0.10, the memory requests, events,
+pixels, syncs, data enable and underrun indication matched on every clock
+across 77 timings. A separate run replaced 916 potentially conflicting
+dual-clock RAM reads with a fixed error pattern. The same outputs matched.
+With a deliberate 600 microsecond memory stall the reader displayed 136
+black pixels and no misplaced pixels, as in 0.10.
+
+The AXI simulation passed 100 Verilator seeds. Yosys synthesized the AXI
+wrapper and both modules for Xilinx 7-series and Lattice ECP5. Registering
+the FIFO read data inferred 28 RAMB36E1 or 56 DP16KD blocks respectively.
+These are synthesis results. Each target still needs pin assignments,
+clock constraints and a timing check after routing.
+
 ## What else it touches
 
 - Timing has to close at 148.5 MHz with the raster's counters set by registers in place of

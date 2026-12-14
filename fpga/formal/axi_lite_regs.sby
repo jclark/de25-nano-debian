@@ -1,0 +1,20 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+cover: mode cover
+depth 10
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+read_slang --top axi_lite_regs_fv axi_lite_regs_fv.sv axi_lite_regs.sv
+prep -top axi_lite_regs_fv
+
+[files]
+axi_lite_regs_fv.sv
+../axi/axi_lite_regs.sv

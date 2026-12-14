@@ -294,7 +294,7 @@ ADV7511 driver polls for a monitor and reads its EDID. DRM provides the console 
 `/dev/fb0` and lets programs switch buffers on a frame boundary. The display needs
 [the two kernel bridge fixes](kernel/README.md#source).
 
-Base 0.10 uses the sync timing and polarity selected by DRM. The pixel clock
+Since base 0.10, DRM selects the sync timing and polarity. The pixel clock
 stays at 148.5 MHz. For example, 1080p50 uses longer lines than 1080p60.
 The monitor must offer a compatible mode for automatic selection. Use XRGB8888.
 Base 0.9 supported only packed 1080p60.
@@ -302,7 +302,9 @@ Base 0.9 supported only packed 1080p60.
 At vertical blanking the reader takes the next buffer address and line pitch
 together and raises the interrupt. Rows may have padding and may start within
 a memory word. The reader checks that the whole picture fits the DMA pool before
-fetching it. The pool address and size come from `fpga/src/hdmi_scanout.sv`.
+fetching it. In base 0.11 the [reader](fpga/src/video_scanout.sv) uses full
+DMA addresses. The [board adapter](fpga/src/hdmi_scanout.sv) translates them
+to LPDDR4B word offsets and supplies the pool address and size to the overlay.
 
 Older cores through base 0.8 describe a single `simple-framebuffer`. The kernel still
 includes simplefb. Only those cores run `de25-hdmi-init.service` to configure the

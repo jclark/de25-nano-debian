@@ -107,7 +107,8 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `top-level.patch` | The changes to the four files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints, and the makefile fragment that built the Nios V's firmware |
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
 | `src/hdlcd_regs.sv` | HDLCD registers and interrupt on the lightweight bridge |
-| `src/hdmi_scanout.sv` | The video block: generates the programmed video timing and reads the frame buffer from LPDDR4B. Its header comment describes it. |
+| `src/video_scanout.sv` | Reads XRGB8888 rows and generates progressive RGB video on a separate pixel clock |
+| `src/hdmi_scanout.sv` | DE25-Nano DMA pool, address translation and Avalon-MM connections for the reader |
 | `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives eth0 its output. Its header comment describes it and its registers. |
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
 | `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | The PLL's 10 MHz reference clock, read before the PLL's own constraints so that they make its 400 MHz clock from it; the controller's synchronisers |
@@ -343,27 +344,57 @@ offset on each row works too. The kernel needs the
 
 ### Reusing the display controller
 
-`src/hdlcd_regs.sv` and `src/hdmi_scanout.sv` implement the subset of Arm's
-HDLCD interface described above. Both are SystemVerilog with inferred RAM.
-The register port is 32-bit Avalon-MM with byte addresses, byte enables and
-one-cycle read responses. The 256-bit Avalon-MM read port uses word addresses
-and expects in-order replies. Both ports use the same clock. Reset the reader
-and its memory interconnect together so a reset cannot leave old replies in
-flight. The output is 24-bit parallel RGB, data enable and two syncs on a
-separate pixel clock.
+Two SystemVerilog modules implement the display controller. They use no
+vendor primitives. The DE25-Nano supplies the memory controller, clocks,
+interrupt routing, pin timing and HDMI transmitter.
 
-The DE25-Nano design supplies the clocks, memory controller, bus bridges,
-interrupt routing, pin timing and transmitter. For another system, check the
-address translation first. The pool parameters set the valid range, but the
-reader uses the low 30 bits of a Linux DMA address as a byte offset in the
-first bridge window. Keep the device tree, clock crossing constraints and
-memory map in step with the integration.
+- [`video_scanout`](src/video_scanout.sv) can be driven directly. Supply
+  the plane and timing signals described above. Each timing bus holds four
+  16-bit coordinates, most significant first, in the order total, sync end,
+  sync start and active length. Keep timing and polarity stable while enabled.
+  The outputs are RGB888, data enable, HS and VS.
+- [`hdlcd_regs`](src/hdlcd_regs.sv) supplies those signals for the Linux
+  HDLCD driver. Its 32-bit register port accepts one read or write per clock,
+  with a 10-bit byte address, four write strobes and a one-cycle read response.
+  It shares the reader's clock and accepts the four event bits for interrupts.
+
+Set `DMA_BASE` and `DMA_BYTES` to the permitted byte range. The default
+covers the whole 32-bit address space. Both ends must be aligned to 32 bytes.
+Each `req_valid && req_ready` requests `req_beats` consecutive 256-bit words
+at byte address `req_word << 5`. Hold off a request by lowering `req_ready`.
+Return one beat per `rsp_valid` cycle, in request order, starting no earlier
+than the following clock. The reader reserves FIFO space before issuing each
+burst. Set `rsp_error` on a failed beat to substitute zeros and signal a bus
+error. Even a failed burst must return all its beats.
+
+Choose a power of two from 1 through 16 for `BURST`. The FIFO has
+`2**AW` words and needs room for a burst plus two spare words. Verify that
+the port can keep up with the requested mode under load. Assert `pix_ready`
+when the pixel clock is stable. Reset the reader and memory interconnect
+together so no old responses can arrive after reset. Adapt the clock crossing
+constraints in [the top-level patch](top-level.patch) to the new hierarchy.
+Keep the first synchroniser stages separate from the pixel-side timing paths.
+
+There are two ways to connect these modules here.
+
+- The DE25-Nano uses [`hdmi_scanout`](src/hdmi_scanout.sv) to translate
+  DMA word addresses to LPDDR4B offsets and connect the Avalon-MM reader.
+  The board's register bridge drives `hdlcd_regs` directly. The overlay
+  takes its pool parameters from this adapter.
+- [`hdlcd_axi`](axi/hdlcd_axi.sv) connects both modules to a 32-bit
+  AXI4-Lite register port and a 256-bit read-only AXI4 port. Compile it with
+  [`axi_lite_regs`](axi/axi_lite_regs.sv) and the two reusable modules.
+  Supply local register addresses and a single AXI ID for reads. The adapter
+  uses byte addresses, incrementing bursts and an always-ready response
+  channel. It counts beats on issue, so the interconnect's RLAST and RID
+  outputs can be left open. Any nonzero RRESP signals an error. This optional
+  integration is outside the Quartus project.
 
 ### The video block when the memory is busy
 
 The video block reads about 500 MB/s from LPDDR4B, the FPGA's own 1 GiB chip. Linux
 accesses the same chip through the first window of the full HPS-to-FPGA bridge. The DMA pool
-starts at the beginning of that window. The video reader uses the low 30 address
+starts at the beginning of that window. The DE25-Nano adapter uses the low 30 address
 bits as a byte offset into the chip. Its port takes addresses in 32-byte words.
 
 `tcl/lpddr4b.tcl` reproduces the settings of Terasic's revision B demonstration
@@ -521,6 +552,7 @@ statement reached. Change the controller only with both passing.
 ```
 fpga/sim/run.sh
 fpga/sim/run-modes.sh +seed=37 +frames=2
+fpga/axi/run.sh +seed=37
 ```
 
 Icarus Verilog runs locally if installed, otherwise in a small container. It checks
@@ -540,6 +572,12 @@ and a stop and restart with a stalled request and delayed responses.
 Add `+edges` for widths from 1 through 64, a 4095-line frame and widths
 of 511, 512 and 513 pixels.
 
+The third command uses Verilator to test the optional AXI ports without
+board sources. With Icarus installed, it also runs the same checks in four-state
+simulation. It separates write addresses and data, stalls responses and
+checks a padded frame ending at the top of the 32-bit address space. It
+also rejects a frame one byte too long and injects a read error.
+
 ### The video block's formal checks
 
 ```
@@ -548,8 +586,12 @@ fpga/formal/run.sh all      # also the long ones, side by side
 lean/check.sh               # address arithmetic, with Lean and Lake
 ```
 
-SymbiYosys uses the same tools as for eth0's clock controller. `reader` uses
-1080p with any starting address. `stride` uses two rows with arbitrary width
+SymbiYosys uses the same tools as for eth0's clock controller. The AXI-Lite
+proof tracks each address, payload and response through stalls, simultaneous
+reads and writes, and reset. Its cover checks exercise both write orders,
+contention, stalled responses and recovery from reset.
+
+`reader` uses 1080p with any starting address. `stride` uses two rows with arbitrary width
 and pitch. Both prove that bursts stay within their rows and the DMA pool,
 split at the right boundary, advance to the next row and stay put during a
 stall. The memory can reset at any time and the pixel side can report any

@@ -62,6 +62,12 @@ theorem burstFits (pool pages base bytes issued count : Nat)
   unfold window wordBytes at *
   omega
 
+/-- The reader issues full DMA word addresses. Masking off the top
+    two bits in the DE25 adapter selects the same Avalon word as before. -/
+theorem translate (addr : BitVec 32) :
+    (addr.extractLsb' 5 27 &&& 0x1ffffff) = (addr.extractLsb' 5 25).zeroExtend 27 := by
+  bv_decide
+
 /-- Bit slice in hdmi_scanout.sv, including the two leading zeros on Avalon. -/
 theorem slice (addr : BitVec 32) :
     ((addr.extractLsb' 5 25).zeroExtend 27).toNat = firstWord addr.toNat := by

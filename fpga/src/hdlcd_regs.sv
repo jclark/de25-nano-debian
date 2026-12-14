@@ -1,4 +1,5 @@
-// HDLCD registers on the lightweight bridge, in the reader's 100 MHz domain.
+// HDLCD register port in the reader's clock domain. Each read or write
+// strobe lasts one cycle. Provide one byte address per transfer.
 // The driver writes timing while stopped and writes FB_BASE last on each
 // plane update. Publish complete sets, even when a flip straddles vblank.
 module hdlcd_regs (
