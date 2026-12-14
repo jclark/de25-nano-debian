@@ -1,358 +1,201 @@
-import Std
+import Scanout
 
-/-! One-cycle contracts for the reusable HDLCD interface. Each argument
-    contains current pins and state. A result gives current combinational
-    outputs and the state after the rising edge. All words wrap at their
-    hardware widths. See check.sh for the comparison against RTL. -/
+/-! Linux HDLCD contract. Coordinates, addresses and durations are natural
+numbers. The caller provides progressive timings, a stable byte image,
+an accessible DMA window and memory service fast enough for scanout. -/
 namespace HDLCD
 
-abbrev Bit := BitVec 1
-abbrev Word := BitVec 32
+structure Axis where
+  visible : Nat
+  front : Nat
+  sync : Nat
+  back : Nat
+  positive : Bool
 
-structure LiteState where
-  have_aw : Bit
-  have_w : Bit
-  have_ar : Bit
-  reading : Bit
-  awaddr : BitVec 10
-  araddr : BitVec 10
-  writedata : Word
-  byteenable : BitVec 4
-  s_axi_bvalid : Bit
-  s_axi_rvalid : Bit
-  s_axi_rdata : Word
+def Axis.total (a : Axis) := a.visible + a.front + a.sync + a.back
 
-structure Lite extends LiteState where
-  reset_n : Bit
-  s_axi_awaddr : BitVec 10
-  s_axi_araddr : BitVec 10
-  s_axi_awvalid : Bit
-  s_axi_wvalid : Bit
-  s_axi_arvalid : Bit
-  s_axi_wdata : Word
-  s_axi_wstrb : BitVec 4
-  s_axi_bready : Bit
-  s_axi_rready : Bit
-  readdata : Word
-  readdatavalid : Bit
+structure Mode where
+  h : Axis
+  v : Axis
+  clockHz : Nat
 
-structure LiteStep extends LiteState where
-  s_axi_awready : Bit
-  s_axi_wready : Bit
-  s_axi_arready : Bit
-  s_axi_bresp : BitVec 2
-  s_axi_rresp : BitVec 2
-  read : Bit
-  write : Bit
-  address : BitVec 10
+structure Plane where
+  base : Nat
+  pitch : Nat
 
-/-- Each channel owns one slot. A complete write has priority over a
-    read. A half-write does not block reads. Keep stalled responses. -/
-def liteStep (s : Lite) : LiteStep :=
-  let aw := s.reset_n &&& ~~~(s.have_aw ||| s.s_axi_bvalid)
-  let w := s.reset_n &&& ~~~(s.have_w ||| s.s_axi_bvalid)
-  let ar := s.reset_n &&& ~~~(s.have_ar ||| s.reading ||| s.s_axi_rvalid)
-  let put := s.have_aw &&& s.have_w
-  let get := s.have_ar &&& ~~~put
-  let ta := aw &&& s.s_axi_awvalid
-  let td := w &&& s.s_axi_wvalid
-  let tr := ar &&& s.s_axi_arvalid
-  { s_axi_awready := aw, s_axi_wready := w, s_axi_arready := ar
-    s_axi_bresp := 0, s_axi_rresp := 0
-    read := get, write := put
-    address := if put == 1 then s.awaddr else s.araddr
-    have_aw := s.reset_n &&& ((s.have_aw &&& ~~~put) ||| ta)
-    have_w := s.reset_n &&& ((s.have_w &&& ~~~put) ||| td)
-    have_ar := s.reset_n &&& ((s.have_ar &&& ~~~get) ||| tr)
-    reading := s.reset_n &&& ~~~s.readdatavalid &&& (s.reading ||| get)
-    awaddr := if ta == 1 then s.s_axi_awaddr else s.awaddr
-    araddr := if tr == 1 then s.s_axi_araddr else s.araddr
-    writedata := if td == 1 then s.s_axi_wdata else s.writedata
-    byteenable := if td == 1 then s.s_axi_wstrb else s.byteenable
-    s_axi_bvalid := s.reset_n &&& (put ||| (s.s_axi_bvalid &&& ~~~s.s_axi_bready))
-    s_axi_rvalid := s.reset_n &&& (s.readdatavalid ||| (s.s_axi_rvalid &&& ~~~s.s_axi_rready))
-    s_axi_rdata := if s.reset_n &&& s.readdatavalid == 1 then s.readdata else s.s_axi_rdata }
+def Plane.row (p : Plane) (y : Nat) := p.base + y * p.pitch
+def Plane.addr (p : Plane) (x y : Nat) := p.row y + 4*x
 
-structure Dma where
-  req_word : BitVec 27
-  req_beats : BitVec 5
-  m_axi_rresp : BitVec 2
+/-- drm_fb_dma_get_gem_addr for linear, single-plane XRGB8888.
+    Source coordinates here are in integral pixels. -/
+def crop (gem offset pitch x y : Nat) : Plane :=
+  ⟨gem + offset + pitch*y + 4*x, pitch⟩
 
-structure DmaStep where
-  m_axi_araddr : Word
-  m_axi_arlen : BitVec 8
-  m_axi_arsize : BitVec 3
-  m_axi_arburst : BitVec 2
-  m_axi_rready : Bit
-  rsp_error : Bit
+theorem cropAddress (gem offset pitch left top x y : Nat) :
+    (crop gem offset pitch left top).addr x y =
+    gem + offset + (top+y)*pitch + 4*(left+x) := by
+  simp only [crop, Plane.addr, Plane.row, Nat.add_mul, Nat.mul_add, Nat.mul_comm pitch top]
+  omega
 
-/-- Read full 32-byte beats, always accept replies and flag non-OKAY. -/
-def dmaStep (s : Dma) : DmaStep :=
-  { m_axi_araddr := s.req_word.zeroExtend 32 <<< 5
-    m_axi_arlen := s.req_beats.zeroExtend 8 - 1
-    m_axi_arsize := 5, m_axi_arburst := 1, m_axi_rready := 1
-    rsp_error := if s.m_axi_rresp == 0 then 0 else 1 }
+/-- HDLCD's plane check rejects src_h >= 4096. The window is half-open
+    and beat aligned. No padding is required after the last visible byte. -/
+def fits (m : Mode) (p : Plane) (lo hi : Nat) : Prop :=
+  0 < m.h.visible ∧ m.h.visible ≤ 4096 ∧ 0 < m.v.visible ∧ m.v.visible < 4096 ∧
+  4*m.h.visible ≤ p.pitch ∧ lo % 32 = 0 ∧ hi % 32 = 0 ∧ hi ≤ 2^32 ∧
+  lo ≤ p.base ∧ p.row (m.v.visible-1) + 4*m.h.visible ≤ hi
 
-/-- The default reader splits at 16-beat boundaries. Its encoded burst
-    cannot wrap to the next AXI page, even on the last page of memory. -/
-theorem page (s : Dma) (pos : 0 < s.req_beats)
-    (fits : (s.req_word.extractLsb' 0 4).zeroExtend 5 + s.req_beats ≤ 16)
-    (limit : s.req_beats ≤ 16) :
-    (dmaStep s).m_axi_araddr.extractLsb' 0 5 = 0 ∧
-    (dmaStep s).m_axi_arlen < 16 ∧
-    ((dmaStep s).m_axi_araddr.extractLsb' 0 12).zeroExtend 13 +
-      (((dmaStep s).m_axi_arlen.zeroExtend 13 + 1) <<< 5) ≤ 4096 := by
-  unfold dmaStep
-  bv_decide
+/-- DMA may split a row into any legal bursts. Each accepted beat must
+    intersect that row. Include partial beats even across a pixel. -/
+def rowReads (m : Mode) (p : Plane) (y : Nat) :=
+  let start := p.row y
+  (List.range (Scanout.beats start (4*m.h.visible))).map fun k => (start/32 + k)*32
 
+def frameReads (m : Mode) (p : Plane) :=
+  (List.range m.v.visible).flatMap (rowReads m p)
 
--- Read-back and active state are separate. Length, count and pitch
--- become active on a framebuffer write. Sync timing changes on start.
-structure RegState where
-  enable : Bit
-  fb_base : Word
-  horizontal : BitVec 64
-  vertical : BitVec 64
-  line_count : Word
-  line_length : Word
-  line_pitch : Word
-  mask : BitVec 4
-  raw : BitVec 4
-  polarity : BitVec 2
-  readdata : Word
-  readdatavalid : Bit
-  mode0 : Word  -- 0x104 length
-  mode1 : Word  -- 0x108 count
-  mode2 : Word  -- 0x10c pitch
-  mode3 : Word  -- 0x110 bus
-  mode4 : Word  -- 0x200 vsync
-  mode5 : Word  -- 0x204 vback
-  mode6 : Word  -- 0x208 vactive
-  mode7 : Word  -- 0x20c vfront
-  mode8 : Word  -- 0x210 hsync
-  mode9 : Word  -- 0x214 hback
-  mode10 : Word  -- 0x218 hactive
-  mode11 : Word  -- 0x21c hfront
-  mode12 : Word  -- 0x220 polarities
-  mode13 : Word  -- 0x240 format
-  mode14 : Word  -- 0x244 red
-  mode15 : Word  -- 0x248 green
-  mode16 : Word  -- 0x24c blue
+def legalBurst (addr beats size kind : Nat) : Bool :=
+  size == 5 && kind == 1 && addr % 32 == 0 && 0 < beats && beats ≤ 16 &&
+  addr % 4096 + 32*beats ≤ 4096
 
-structure Reg extends RegState where
-  address : BitVec 10
-  byteenable : BitVec 4
-  events : BitVec 4
-  reset_n : Bit
-  read : Bit
-  write : Bit
-  writedata : Word
+theorem readInWindow {m : Mode} {p : Plane} {lo hi addr : Nat}
+    (ok : fits m p lo hi) (read : addr ∈ frameReads m p) :
+    lo ≤ addr ∧ addr + 32 ≤ hi := by
+  rcases ok with ⟨w, _, _, _, _, l, h, _, start, last⟩
+  obtain ⟨y, hy, row⟩ := List.mem_flatMap.mp read
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp row
+  have bound := Scanout.rowFits p.base p.pitch (m.v.visible-1) y (4*m.h.visible) hi last
+    (by have := List.mem_range.mp hy; omega)
+  have hit := (Scanout.intersects (p.row y) (4*m.h.visible) k (by omega)).mp
+    (List.mem_range.mp hk)
+  unfold Scanout.wordBytes Plane.row at *
+  omega
 
-structure RegStep extends RegState where
-  irq : Bit
+theorem everyPixelByte {m : Mode} {p : Plane} {x y byte : Nat}
+    (hx : x < m.h.visible) (hy : y < m.v.visible) (hb : byte < 4) :
+    (p.addr x y + byte) / 32 * 32 ∈ frameReads m p := by
+  apply List.mem_flatMap.mpr
+  refine ⟨y, List.mem_range.mpr hy, ?_⟩
+  apply List.mem_map.mpr
+  refine ⟨(p.addr x y + byte)/32 - p.row y/32, List.mem_range.mpr ?_, ?_⟩
+  · apply (Scanout.intersects _ _ _ (by omega)).mpr
+    unfold Plane.addr Scanout.wordBytes
+    omega
+  · unfold Plane.addr
+    omega
 
-/-- Replace each selected byte independently. -/
-def merge (old value : Word) (strobe : BitVec 4) : Word :=
-  let lane := fun (n : Nat) =>
-    (if strobe.getLsbD n then value else old).extractLsb' (8*n) 8
-  lane 3 ++ lane 2 ++ lane 1 ++ lane 0
+abbrev Memory := Nat → UInt8
 
-/-- Register values are counts minus one. Return the four exclusive
-    raster boundaries in pixel clocks or lines, modulo 65536. -/
-def timing (active front sync back : Word) : BitVec 64 :=
-  let endAt := fun (x : Word) => x.extractLsb' 0 16
-  endAt (active + front + sync + back + 4) ++ endAt (active + front + sync + 3) ++
-    endAt (active + front + 2) ++ endAt (active + 1)
+def rgb (memory : Memory) (addr : Nat) : Nat :=
+  (memory addr).toNat + 256*(memory (addr+1)).toNat + 65536*(memory (addr+2)).toNat
 
-def readReg (s : Reg) (addr : BitVec 10) : Word :=
-  if addr == 0 then 0x1cdc0100
-  else if addr == 0x010 then s.raw.zeroExtend 32
-  else if addr == 0x018 then s.mask.zeroExtend 32
-  else if addr == 0x01c then (s.mask &&& s.raw).zeroExtend 32
-  else if addr == 0x100 then s.fb_base
-  else if addr == 0x230 then s.enable.zeroExtend 32
-  else if addr == 0x104 then s.mode0
-  else if addr == 0x108 then s.mode1
-  else if addr == 0x10c then s.mode2
-  else if addr == 0x110 then s.mode3
-  else if addr == 0x200 then s.mode4
-  else if addr == 0x204 then s.mode5
-  else if addr == 0x208 then s.mode6
-  else if addr == 0x20c then s.mode7
-  else if addr == 0x210 then s.mode8
-  else if addr == 0x214 then s.mode9
-  else if addr == 0x218 then s.mode10
-  else if addr == 0x21c then s.mode11
-  else if addr == 0x220 then s.mode12
-  else if addr == 0x240 then s.mode13
-  else if addr == 0x244 then s.mode14
-  else if addr == 0x248 then s.mode15
-  else if addr == 0x24c then s.mode16
+/-- Pin values at a raster coordinate. The vertical pulse changes at the
+    leading horizontal sync edge just before the specified line. -/
+def Axis.level (a : Axis) (i : Nat) : Bool :=
+  decide (a.visible + a.front ≤ i ∧ i < a.visible + a.front + a.sync) == a.positive
 
-  else 0
+structure Sample where
+  active : Bool
+  hs : Bool
+  vs : Bool
+  colour : Nat
+  deriving BEq, Repr
 
-/-- Events win over clears. On unmasking vblank, only a fresh edge counts.
-    Reads sample the old state even if a write or event coincides. -/
-def regStep (s : Reg) : RegStep :=
-  let addr := s.address &&& 0x3fc
-  let rst := s.reset_n == 0
-  let wr := s.write == 1
-  let low := wr && s.byteenable.getLsbD 0
-  let load := fun (a : BitVec 10) (old : Word) =>
-    if rst then 0 else if wr && addr == a then merge old s.writedata s.byteenable else old
-  let flip := wr && addr == 0x100 && s.byteenable != 0
-  let enable := if low && addr == 0x230 then s.writedata.extractLsb' 0 1 else s.enable
-  let start := enable == 1 && s.enable == 0
-  let mask := if low && addr == 0x018 then s.writedata.extractLsb' 0 4 else s.mask
-  let clear := if low && addr == 0x014 then s.writedata.extractLsb' 0 4 else 0
-  let discard := (mask &&& ~~~s.mask &&& 4) ||| clear
-  { irq := if s.raw &&& s.mask == 0 then 0 else 1
-    readdata := readReg s addr
-    readdatavalid := s.reset_n &&& s.read
-    enable := if rst then 0 else enable
-    mask := if rst then 0 else mask
-    raw := if rst then 0 else s.events ||| (s.raw &&& ~~~discard)
-    fb_base := load 0x100 s.fb_base
-    line_length := if rst then 0 else if flip then s.mode0 else s.line_length
-    line_count := if rst then 0 else if flip then s.mode1 else s.line_count
-    line_pitch := if rst then 0 else if flip then s.mode2 else s.line_pitch
-    horizontal := if rst then 0 else if start then timing s.mode10 s.mode11 s.mode8 s.mode9 else s.horizontal
-    vertical := if rst then 0 else if start then timing s.mode6 s.mode7 s.mode4 s.mode5 else s.vertical
-    polarity := if rst then 0 else if start then s.mode12.extractLsb' 0 2 else s.polarity
-    mode0 := load 0x104 s.mode0
-    mode1 := load 0x108 s.mode1
-    mode2 := load 0x10c s.mode2
-    mode3 := load 0x110 s.mode3
-    mode4 := load 0x200 s.mode4
-    mode5 := load 0x204 s.mode5
-    mode6 := load 0x208 s.mode6
-    mode7 := load 0x20c s.mode7
-    mode8 := load 0x210 s.mode8
-    mode9 := load 0x214 s.mode9
-    mode10 := load 0x218 s.mode10
-    mode11 := load 0x21c s.mode11
-    mode12 := load 0x220 s.mode12
-    mode13 := load 0x240 s.mode13
-    mode14 := load 0x244 s.mode14
-    mode15 := load 0x248 s.mode15
-    mode16 := load 0x24c s.mode16 }
+def sample (m : Mode) (p : Plane) (memory : Memory) (x y : Nat) : Sample :=
+  let active := decide (x < m.h.visible ∧ y < m.v.visible)
+  let line := if x < m.h.visible + m.h.front then y else y+1
+  ⟨active, m.h.level x, m.v.level line, if active then rgb memory (p.addr x y) else 0⟩
 
-/-- Observable pixel-side step at the synchronizer and FIFO outputs. -/
-structure Pixel where
-  pix_rst : Bit
-  timing_p2 : BitVec 130
-  hcnt : BitVec 16
-  vcnt : BitVec 16
-  vid_vs : Bit
-  rgray : BitVec 13
-  wgray_p2 : BitVec 13
-  rword : BitVec 256
-  px : BitVec 3
-  bad : Bit
-  ran_out : Bit
-  none_late : Bit
-  word_ok : Bit
+/-- Observable Linux MMIO and DRM actions. Writes have all byte lanes enabled. -/
+inductive Action where
+  | read (reg value : Nat)
+  | write (reg value : Nat)
+  | clock (hz : Nat)
+  | arm
+  | vblank
+  deriving BEq, Repr
 
-structure PixelStep where
-  hcnt : BitVec 16
-  vcnt : BitVec 16
-  vid_de : Bit
-  vid_hs : Bit
-  vid_vs : Bit
-  vid_d : BitVec 24
-  dbg_bad : Bit
+open Action
 
-def pixelStep (s : Pixel) : PixelStep :=
-  let t := fun n => s.timing_p2.extractLsb' n 16
-  let hs := s.timing_p2.extractLsb' 129 1
-  let vs := s.timing_p2.extractLsb' 128 1
-  let rst := s.pix_rst == 1
-  let nextLine := s.hcnt + 1 == t 112
-  let active := !rst && decide (s.hcnt < t 64) && decide (s.vcnt < t 0)
-  let data := if s.px == 0 then s.bad == 0 && s.rgray != s.wgray_p2 && s.none_late == 1
-              else s.word_ok == 1
-  let lane := (s.rword >>> (s.px.zeroExtend 8 * 32)).extractLsb' 0 24
-  let hp := t 80 ≤ s.hcnt ∧ s.hcnt < t 96
-  let vp := t 16 - 1 ≤ s.vcnt ∧ s.vcnt < t 32 - 1
-  { hcnt := if rst || nextLine then 0 else s.hcnt + 1
-    vcnt := if rst then t 0 else if !nextLine then s.vcnt
-            else if s.vcnt + 1 == t 48 then 0 else s.vcnt + 1
-    vid_de := if active then 1 else 0
-    vid_hs := if !rst && decide hp then hs else ~~~hs
-    vid_vs := if rst then ~~~vs else if s.hcnt != t 80 then s.vid_vs
-              else if vp then vs else ~~~vs
-    vid_d := if active && data then lane else 0
-    dbg_bad := s.bad ||| s.ran_out }
+def product (version : Nat) : Bool := version / 65536 == 0x1cdc
 
-/-- DMA issue and event contract for the default controller parameters. -/
-structure Burst where
-  mem_reset_n : Bit
-  enable : Bit
-  armed : Bit
-  pending : Bit
-  checking : BitVec 2
-  geometry_ok : Bit
-  end_addr : BitVec 45
-  rows_left : BitVec 13
-  words_left : BitVec 10
-  next_addr : BitVec 27
-  wbin : BitVec 13
-  rgray_m2 : BitVec 13
-  outstanding : BitVec 13
-  req_valid : Bit
-  req_ready : Bit
-  req_beats : BitVec 5
-  req_word : BitVec 27
-  rsp_valid : Bit
-  rsp_error : Bit
-  flush_m2 : Bit
-  flush_m3 : Bit
-  flush_ack : Bit
-  miss_m2 : Bit
-  miss_m3 : Bit
+def Plane.program (p : Plane) (height : Nat) : List Action :=
+  [write 0x104 p.pitch, write 0x10c p.pitch, write 0x108 (height-1), write 0x100 p.base]
 
-structure BurstStep where
-  req_word : BitVec 27
-  req_valid : Bit
-  req_beats : BitVec 5
-  outstanding : BitVec 13
-  count : BitVec 5
-  events : BitVec 4
+def Axis.program (a : Axis) (reg : Nat) : List Action :=
+  let field := fun n => (n + 2^32 - 1) % 2^32
+  [write (reg+8) (field a.visible), write (reg+4) (field a.back),
+   write (reg+12) (field a.front), write reg (field a.sync)]
 
-def burstStep (s : Burst) : BurstStep :=
-  let rst := s.mem_reset_n == 0
-  let running := s.enable == 1 && s.armed == 1 && s.flush_m2 == 0
-  let room := 16 - (s.next_addr.extractLsb' 0 4).zeroExtend 10
-  let count := (if room < s.words_left then room else s.words_left).extractLsb' 0 5
-  -- Parallel prefix XOR decodes the sampled Gray pointer.
-  let g := s.rgray_m2
-  let a := g ^^^ (g >>> 1)
-  let b := a ^^^ (a >>> 2)
-  let c := b ^^^ (b >>> 4)
-  let used := s.wbin - (c ^^^ (c >>> 8))
-  let reserved := used.zeroExtend 32 + s.outstanding.zeroExtend 32 + s.pending.zeroExtend 32
-  let issue := running && s.checking == 0 && s.flush_ack == 0 && s.req_valid == 0 &&
-               s.rows_left != 0 && decide (reserved + count.zeroExtend 32 + 2 ≤ 4096)
-  let accepted := if s.req_valid &&& s.req_ready == 1 then s.req_beats.zeroExtend 13 else 0
-  let done := running && s.rsp_valid == 1 && s.outstanding == 1 &&
-              s.req_valid == 0 && s.rows_left == 0
-  let invalid := s.checking.getLsbD 1 && (s.geometry_ok == 0 || decide (s.end_addr > 0x100000000))
-  let error := invalid || (running && s.rsp_valid == 1 && s.rsp_error == 1)
-  let latch := s.flush_m2 == 1 && s.flush_m3 == 1 && s.flush_ack == 0 && s.armed == 0 &&
-               s.checking == 0 && s.req_valid == 0 && s.outstanding == 0 && s.rsp_valid == 0
-  let flag := fun (p : Bool) => if p then 1#1 else 0#1
-  { count := count
-    req_valid := if rst then 0 else if issue then 1 else s.req_valid &&& ~~~s.req_ready
-    req_beats := if rst then 0 else if issue then count else s.req_beats
-    req_word := if rst then 0 else if issue then s.next_addr else s.req_word
-    outstanding := if rst then 0 else s.outstanding - s.rsp_valid.zeroExtend 13 + accepted
-    events := if rst || s.enable == 0 then 0 else
-      (s.miss_m2 &&& ~~~s.miss_m3) ++ flag latch ++ flag error ++ flag done }
+def Mode.program (m : Mode) : List Action :=
+  [write 0x110 0xf10] ++ m.v.program 0x200 ++ m.h.program 0x210 ++
+  [write 0x220 (12 + 2*m.h.positive.toNat + m.v.positive.toNat),
+   write 0x240 24, write 0x244 0x810, write 0x248 0x808, write 0x24c 0x800,
+   clock m.clockHz, write 0x230 1]
 
-theorem held (s : Burst) (live : s.mem_reset_n = 1) (waiting : s.req_valid = 1)
-    (stall : s.req_ready = 0) :
-    (burstStep s).req_valid = 1 ∧ (burstStep s).req_word = s.req_word ∧
-    (burstStep s).req_beats = s.req_beats := by
-  simp [burstStep, live, waiting, stall]
+/-- Linux reads masked status, reports VSYNC to DRM, then acknowledges
+    just the bits it observed. -/
+def service (status : Nat) : List Action :=
+  [read 0x01c status] ++ (if status &&& 4 != 0 then [vblank] else []) ++ [write 0x014 status]
+
+/-- At a frame boundary find the last completed FB_BASE write, then
+    the pitch in force at that write. Later staging writes are invisible.
+    The input is the external transaction history up to the latch. -/
+def atVblank (current : Plane) (history : List Action) : Plane :=
+  match history.reverse.dropWhile (fun a => match a with
+    | .write 0x100 _ => false
+    | _ => true) with
+  | .write _ base :: earlier =>
+    let pitch := earlier.findSome? fun a => match a with
+      | .write 0x10c p => some p
+      | _ => none
+    ⟨base, pitch.getD current.pitch⟩
+  | _ => current
+
+theorem programmed (old new : Plane) (height : Nat) (prior : List Action) :
+    atVblank old (prior ++ new.program height) = new := by
+  simp [atVblank, Plane.program]
+
+/-- An armed event alone does not change the address. -/
+theorem earlyVblank (old new : Plane) (height : Nat) :
+    atVblank old (arm :: (new.program height).take 3) = old := by
+  simp [atVblank, Plane.program]
+
+/-- A frame as observed from outside the IP. Burst boundaries are erased
+    after checking AXI legality. The driver can change bytes outside the
+    new buffer as soon as the flip completes. -/
+structure Frame where
+  -- Count accepted beats still owed by memory at the frame boundary.
+  previousDue : Nat
+  reads : List Nat
+  video : Nat → Nat → Sample
+
+def conforms (f : Frame) (m : Mode) (p : Plane) (mem : Memory) : Prop :=
+  f.previousDue = 0 ∧ f.reads = frameReads m p ∧
+  ∀ x y, x < m.h.total → y < m.v.total → f.video x y = sample m p mem x y
+
+/-- A driver may recycle the old allocation after a *matching* vblank.
+    The last FB_BASE must already have been published at the latch.
+    The new frame must be wholly inside its own beat-aligned allocation.
+    No DMA touches other memory and changes there cannot affect the frame. -/
+theorem recycle (m : Mode) (old new : Plane) (prior : List Action)
+    (before after : Memory) (f : Frame) {lo hi : Nat}
+    (valid : fits m new lo hi)
+    (stable : ∀ a, lo ≤ a → a < hi → before a = after a)
+    (shown : conforms f m (atVblank old (prior ++ new.program m.v.visible)) before) :
+    (∀ a ∈ f.reads, lo ≤ a ∧ a + 32 ≤ hi) ∧ conforms f m new after := by
+  rw [programmed] at shown
+  obtain ⟨drained, dma, pins⟩ := shown
+  refine ⟨fun a h => readInWindow valid (dma ▸ h), drained, dma, ?_⟩
+  intro x y hx hy
+  rw [pins x y hx hy]
+  by_cases active : x < m.h.visible ∧ y < m.v.visible
+  · have same (i : Nat) (small : i < 4) :
+        before (new.addr x y + i) = after (new.addr x y + i) := by
+      have := readInWindow valid (everyPixelByte active.1 active.2 small)
+      exact stable _ (by omega) (by omega)
+    have b := same 0 (by decide)
+    simp only [Nat.add_zero] at b
+    simp only [sample, rgb, b, same 1 (by decide), same 2 (by decide)]
+  · simp [sample, active]
 
 end HDLCD

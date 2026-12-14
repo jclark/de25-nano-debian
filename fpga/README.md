@@ -585,7 +585,8 @@ bursts of different lengths. To change the stalls, pass
 ```
 fpga/formal/run.sh          # seconds
 fpga/formal/run.sh all      # also the long ones, side by side
-lean/check.sh               # RTL interface proofs and address arithmetic
+lean/check.sh --rtl-only    # Lean proofs without the kernel tree
+lean/check.sh               # also exercise the Linux callbacks against the RTL
 ```
 
 SymbiYosys uses the same tools as for eth0's clock controller. The AXI-Lite
@@ -603,10 +604,12 @@ stall. The memory can reset at any time and the pixel side can report any
 FIFO position or request a restart. `memcover` and `stridecover` exercise an
 invalid plane, an unaligned buffer, stalls and reset during a request.
 
-[The Lean interface specification](../lean/README.md) checks the portable
-controller against equations extracted from its SystemVerilog by Yosys.
-It covers AXI4-Lite transactions, register and interrupt state, DMA
-requests, burst accounting, raster timing and pixel outputs.
+[The Lean contract](../lean/README.md) specifies the Linux driver's MMIO,
+interrupts, frame reads and RGB output. Lean proves selected obligations
+against extracted RTL. The full check also compiles the kernel's HDLCD
+callbacks and drives the portable controller in Verilator. It reproduces
+the early flip notification possible if the driver is preempted after
+arming a vblank event and before writing FB_BASE.
 
 `lean/Scanout.lean` proves the byte and word calculations for arbitrary rows.
 It checks that the last row bounds all the others, that a row needs at most

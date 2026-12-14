@@ -19,3 +19,36 @@ python3 extract.py < .lake/rtl/controller.json > .lake/rtl/Check.lean
 lake env lean -DwarningAsError=true -o .lake/rtl/Check.olean .lake/rtl/Check.lean
 LEAN_PATH="$PWD/.lake/rtl" lake env lean -DwarningAsError=true Properties.lean
 echo "Lean RTL interface checks passed"
+
+case "${1:-}" in
+    --rtl-only) exit 0 ;;
+    "") ;;
+    *) echo "usage: lean/check.sh [--rtl-only]" >&2; exit 2 ;;
+esac
+obj=.lake/driver
+mkdir -p "$obj"
+if ! sh linux/compile.sh > "$obj/build.log" 2>&1; then
+    tail -30 "$obj/build.log" >&2
+    exit 1
+fi
+trace() {
+    "$obj/Vhdlcd_axi" "$@" > "$obj/trace"
+    lake env lean -DwarningAsError=true --run Trace.lean "$@" < "$obj/trace"
+}
+trace 128 7 0
+trace 191 8 1
+trace 513 3 2
+trace 257 5 3
+
+# Negative control. Run the same callbacks with preemption after atomic_begin.
+# Require the exact ordering violation, never treat a tool failure as evidence.
+"$obj/Vhdlcd_axi" 257 5 3 delay > "$obj/late"
+if lake env lean --run Trace.lean 257 5 3 < "$obj/late" > "$obj/late.log" 2>&1; then
+    echo "Delayed flip no longer exposes the race. Review the driver contract." >&2
+    exit 1
+fi
+if ! grep -q 'vblank reported before FB_BASE' "$obj/late.log"; then
+    cat "$obj/late.log" >&2
+    exit 1
+fi
+echo "Reproduced Linux flip race (expected rejection before FB_BASE)"

@@ -23,7 +23,7 @@ def field(name):
 
 class Cone:
     def __init__(self, module, clock="clk", selected=None):
-        self.module = module
+        self.used = {}
         self.nets = {k: v["bits"] for k, v in module["netnames"].items()}
         self.sources = {}
         self.drivers = {}
@@ -71,6 +71,8 @@ class Cone:
                 if b not in self.sources:
                     self.cell(self.drivers[b])
                 term, low, width = self.sources[b]
+                if term.startswith("s."):
+                    self.used[term[2:]] = width
                 while n < len(bits) and self.sources.get(bits[n]) == (term, low+n, width):
                     n += 1
                 if n != width:
@@ -125,15 +127,24 @@ class Cone:
         outputs.update(self.flops)
         outputs.update(equations or {})
         fields = [f"    {field(n)} := {self.word(bits)}" for n, bits in outputs.items()]
+        # The tool supplies all flop names, widths and wiring. The contract
+        # knows none of them. Only proofs in Properties.lean use this binding.
+        if self.flops:
+            print(f"structure {kind}State where")
+            for n, bits in self.flops.items():
+                print(f"  {field(n)} : BitVec {len(bits)}")
+                self.used.pop(field(n), None)
+        parent = f" extends {kind}State" if self.flops else ""
+        print(f"structure {kind}{parent} where")
+        for n, width in sorted(self.used.items()):
+            print(f"  {n} : BitVec {width}")
+        print(f"structure {kind}Step{parent} where")
+        for n, bits in outputs.items():
+            if n not in self.flops:
+                print(f"  {field(n)} : BitVec {len(bits)}")
         print(f"def rtl{kind} (s : {kind}) : {kind}Step :=")
         print(*self.lines, sep="\n")
         print("  {\n" + "\n".join(fields) + " }\n")
-        spec = kind[0].lower() + kind[1:] + "Step"
-        print(f"theorem check{kind} (s : {kind}) : rtl{kind} s = {spec} s := by")
-        state = f", {kind}State.mk.injEq" if kind in ("Lite", "Reg") else ""
-        extra = ", readReg, merge, timing" if kind == "Reg" else ""
-        print(f"  simp only [rtl{kind}, {spec}, {kind}Step.mk.injEq{state}{extra}]")
-        print("  bv_decide\n")
 
 
 print("import Interface\nopen HDLCD\nset_option maxRecDepth 8192\nset_option maxHeartbeats 4000000")
@@ -162,5 +173,6 @@ video = modules[top["cells"]["u_video_scanout"]["type"]]
 pixel = Cone(video, "pix_clk", ["hcnt", "vcnt", "vid_de", "vid_hs", "vid_vs", "vid_d"])
 pixel.source("pix_rst")
 pixel.emit("Pixel", ["dbg_bad"])
-burst = Cone(video, "mem_clk", ["req_beats", "req_valid", "req_word", "outstanding"])
+burst = Cone(video, "mem_clk", ["req_beats", "req_valid", "req_word", "outstanding",
+                                "row_addr", "next_addr", "words_left", "rows_left"])
 burst.emit("Burst", ["count", "events"])
