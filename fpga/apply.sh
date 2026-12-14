@@ -92,17 +92,18 @@ qs baseline_top.qsys  "$here/tcl/no_niosv_base.tcl"
 qs baseline_top.qsys  "$here/tcl/lpddr4b.tcl"
 
 # 2. The added files.
-mkdir -p src sim ext
+mkdir -p src sim ext axi
+cp "$here/axi/axi_lite_regs.sv" "$here/axi/hdlcd_axi.sv" "$here/axi/axi_id_queue.sv" axi/
 cp "$here/src/hdlcd_regs.sv" "$here/src/hdmi_scanout.sv" "$here/src/video_scanout.sv" "$here/src/ptp_refclk.sv" src/
 cp "$here/constraints/hdmi_io.sdc" "$here/constraints/ptp_refclk_in.sdc" "$here/constraints/ptp_refclk.sdc" .
-cp "$here/sim/tb_hdlcd_regs.sv" "$here/sim/tb_hdmi_scanout.sv" "$here/sim/run.sh" "$here/sim/Dockerfile" sim/
+cp "$here/sim/scanout_fixture.sv" "$here/sim/tb_hdlcd_regs.sv" "$here/sim/tb_hdmi_scanout.sv" "$here/sim/run.sh" "$here/sim/Dockerfile" sim/
 cp "$here/reports/io.tcl" "$here/reports/fp.tcl" "$here/reports/ds.tcl" .
 cp "$here/ext/ports.svh" "$here/ext/connections.svh" "$here/ext/logic.svh" ext/
 
 # 3. The hand-edited files.
 # The patch is against the files as the scripts above leave them (they add lines to the .qsf).
 patch -p1 --no-backup-if-mismatch < "$here/top-level.patch"
-grep -q 'hdmi_scanout u_hdmi_scanout' baseline_a55.sv || fail "top-level.patch did not apply"
+grep -q 'u_hdlcd_axi (' baseline_a55.sv || fail "top-level.patch did not apply"
 grep -q 'ptp_refclk u_ptp_refclk' baseline_a55.sv || fail "top-level.patch did not apply"
 
 # Build outputs written to out/ stay out of git.

@@ -1,4 +1,4 @@
-// Formal harness for the whole of src/hdmi_scanout.sv on two unrelated clocks
+// Formal harness for the whole of src/video_scanout.sv on two unrelated clocks
 // (hdmi_scanout.sby, tasks bmc, good, relock and cover), and on one clock for both sides
 // (SAME: tasks same and samecover), which the solver can follow for several frames. A small
 // raster and a FIFO of 4 words; the parameters below say which for one clock and for two.
@@ -80,7 +80,7 @@ module hdmi_scanout_fv (
     wire [23:0]  vid_d;
     wire         vid_de, vid_hs, vid_vs;
     /* verilator lint_off PINCONNECTEMPTY */
-    hdmi_scanout #(.AW(AW), .BURST(BURST)) dut (
+    scanout_fixture #(.AW(AW), .BURST(BURST)) dut (
         .line_length(4*HA), .line_pitch(4*HA), .line_count(VA-1),
         .horizontal({16'(HT), 16'(HA+HFP+HS), 16'(HA+HFP), 16'(HA)}),
         .vertical({16'(VT), 16'(VA+VFP+VS), 16'(VA+VFP), 16'(VA)}),

@@ -1,5 +1,8 @@
 name = "scanout"
-defaultTargets = ["Scanout"]
+defaultTargets = ["Scanout", "Interface"]
 
 [[lean_lib]]
 name = "Scanout"
+
+[[lean_lib]]
+name = "Interface"

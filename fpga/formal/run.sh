@@ -1,5 +1,5 @@
 #!/bin/sh
-# Formal checks of the PTP reference clock, display and optional AXI-Lite register adapter.
+# Formal checks of the PTP reference clock, display, AXI-Lite registers and AXI ID serializer.
 # Needs OSS CAD Suite (sby, yosys with the slang plugin, bitwuzla) on the PATH, or in
 # ~/.local/oss-cad-suite. Works in work/formal/.
 #
@@ -34,6 +34,8 @@ for task in prove bmc cover; do one ptp_refclk $task; done
 covered ptp_refclk cover
 for task in prove cover; do one axi_lite_regs $task; done
 covered axi_lite_regs cover
+for task in prove cover; do one axi_id_queue $task; done
+covered axi_id_queue cover
 for task in reader memcover stride stridecover prove pixcover; do one hdmi_scanout $task; done
 covered hdmi_scanout pixcover
 covered hdmi_scanout memcover

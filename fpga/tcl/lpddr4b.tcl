@@ -51,59 +51,52 @@ add_connection u_shell_subsys.system_clock lpddr4b.s0_axi4lite_clock
 add_connection u_shell_subsys.system_reset_n lpddr4b.core_init_n
 add_connection u_shell_subsys.system_reset_n lpddr4b.s0_axi4lite_reset_n
 
-# Keep the video reader and its Avalon port in reset together. The EMIF
-# declares ctrl_ready asynchronous. Release reset on the system clock.
+# Hold the reader and ID queues until the EMIF is ready. Synchronise
+# release on the system clock. The AXI bridges and arbiter must start
+# with the CPU. A bridge in reset can report ready and lose requests.
+# The top level stalls all memory traffic during calibration.
 add_component video_reset ip/baseline_top/video_reset.ip altera_reset_bridge
 load_component video_reset
 set_component_parameter_value ACTIVE_LOW_RESET 1
 set_component_parameter_value SYNCHRONOUS_EDGES deassert
-set_component_parameter_value NUM_RESET_OUTPUTS 2
+set_component_parameter_value NUM_RESET_OUTPUTS 1
 save_component
 reload_component_footprint video_reset
 add_connection u_shell_subsys.system_clock video_reset.clk
 add_connection u_shell_subsys.system_reset_n video_reset.in_reset
 add_connection lpddr4b.s0_axi4_ctrl_ready video_reset.in_reset
-add_connection video_reset.out_reset hdmi_span.reset
+add_connection u_shell_subsys.system_reset_n video_axi.clk_reset
 add_interface video_reset_n reset source
-set_interface_property video_reset_n EXPORT_OF video_reset.out_reset_1
+set_interface_property video_reset_n EXPORT_OF video_reset.out_reset
 
-# Arbitrate before converting to AXI. The generated EMIF adapter keeps
-# burst lengths in a FIFO, so all reads must use one AXI ID. Otherwise
-# a CPU read can finish ahead of a video burst with a different length.
-# The HPS side keeps the full eight bits of the CPU's transaction IDs.
-add_component h2f_ram ip/baseline_top/h2f_ram.ip altera_avalon_mm_bridge
-load_component h2f_ram
+# Platform Designer widens the CPU path and arbitrates the two AXI4
+# managers. Preserve all eight CPU ID bits plus the source bit here.
+# Export both ends so the top level can serialize IDs before the 7-bit
+# EMIF port. The bridge pipelines commands and responses at 100 MHz.
+add_component shared_axi ip/baseline_top/shared_axi.ip altera_axi_bridge
+load_component shared_axi
+set_component_parameter_value AXI_VERSION AXI4
 set_component_parameter_value DATA_WIDTH 256
-set_component_parameter_value ADDRESS_UNITS SYMBOLS
-set_component_parameter_value ADDRESS_WIDTH 30
-set_component_parameter_value SYSINFO_ADDR_WIDTH 30
-set_component_parameter_value MAX_BURST_SIZE 16
-set_component_parameter_value MAX_PENDING_RESPONSES 16
-set_component_parameter_value MAX_PENDING_WRITES 16
-set_component_parameter_value USE_RESPONSE 1
-set_component_parameter_value USE_WRITERESPONSE 1
+set_component_parameter_value ADDR_WIDTH 30
+set_component_parameter_value S0_ID_WIDTH 9
+set_component_parameter_value M0_ID_WIDTH 9
+set_component_parameter_value MAX_BURST_LENGTH_AXI4 16
+set_component_parameter_value USE_PIPELINE 1
 save_component
-reload_component_footprint h2f_ram
-add_connection u_shell_subsys.system_clock h2f_ram.clk
-# The registered Avalon bridge asserts waitrequest during reset.
-add_connection video_reset.out_reset h2f_ram.reset
-add_connection u_fabric_subsys.h2f_mem h2f_ram.s0
-set_connection_parameter_value u_fabric_subsys.h2f_mem/h2f_ram.s0 baseAddress 0x0
-add_connection h2f_ram.m0 lpddr4b.s0_axi4
-set_connection_parameter_value h2f_ram.m0/lpddr4b.s0_axi4 baseAddress 0x0
-
-# Give video more service when both masters are asking. The span extender
-# presents byte addresses starting at zero, just like the full bridge.
-add_connection hdmi_span.expanded_master h2f_ram.s0
-set_connection_parameter_value hdmi_span.expanded_master/h2f_ram.s0 baseAddress 0x0
-set_connection_parameter_value hdmi_span.expanded_master/h2f_ram.s0 arbitrationPriority 4
-
-# Store response FIFOs in embedded RAM on both sides of h2f_ram. The
-# HPS-side domain also includes hdmi_span. The default register FIFOs
-# cost over 9,000 ALMs for the two wide response queues alone.
-foreach host {u_fabric_subsys.h2f_mem h2f_ram.m0} {
-    set_domain_assignment $host qsys_mm.responseFifoType EMBEDDED_MEMORY_BASED
+reload_component_footprint shared_axi
+add_connection u_shell_subsys.system_clock shared_axi.clk
+add_connection u_shell_subsys.system_reset_n shared_axi.clk_reset
+foreach host {u_fabric_subsys.h2f_mem video_axi.m0} {
+    add_connection $host shared_axi.s0
+    set_connection_parameter_value $host/shared_axi.s0 baseAddress 0x0
 }
+set_connection_parameter_value video_axi.m0/shared_axi.s0 arbitrationPriority 4
+set_domain_assignment u_fabric_subsys.h2f_mem qsys_mm.responseFifoType EMBEDDED_MEMORY_BASED
+
+add_interface shared axi4 master
+set_interface_property shared EXPORT_OF shared_axi.m0
+add_interface ram axi4 slave
+set_interface_property ram EXPORT_OF lpddr4b.s0_axi4
 
 add_interface ddrb_ref_clk clock sink
 set_interface_property ddrb_ref_clk EXPORT_OF lpddr4b.ref_clk

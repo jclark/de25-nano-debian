@@ -15,8 +15,8 @@ proc mk {inst type} { add_component $inst ip/baseline_top/$inst.ip $type; load_c
 proc done {inst} { save_component; reload_component_footprint $inst }
 
 reload_component_footprint u_fabric_subsys
-foreach csr {ptp_ref_csr hdlcd_csr} {
-    add_interface $csr avalon master
+foreach {csr bus} {ptp_ref_csr avalon hdlcd_csr axi4lite} {
+    add_interface $csr $bus master
     set_interface_property $csr EXPORT_OF u_fabric_subsys.$csr
 }
 

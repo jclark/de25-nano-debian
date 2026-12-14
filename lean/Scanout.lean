@@ -1,6 +1,6 @@
 import Std
 
-/-! The HPS window and the Avalon reader describe the same bytes.
+/-! The HPS window and the AXI reader describe the same bytes.
     Addresses and sizes are parameters, as in the overlay's range check. -/
 namespace Scanout
 
@@ -8,10 +8,10 @@ def window : Nat := 2 ^ 30
 def wordBytes : Nat := 32
 
 /-- The low 30 bits of the HPS address select a byte in LPDDR4B.
-    Dropping the low five bits selects its Avalon word. -/
+    Dropping the low five bits selects its memory word. -/
 def firstWord (base : Nat) := base % window / wordBytes
 
-/-- The reader forms a FIFO word from two consecutive Avalon beats.
+/-- The reader forms a FIFO word from two consecutive memory beats.
     The byte lane can wrap even in the middle of a pixel. -/
 theorem roundTrip (base size i : Nat) (lo : window ≤ base)
     (hi : base + size ≤ 2 * window) (inside : i < size) :
@@ -62,15 +62,14 @@ theorem burstFits (pool pages base bytes issued count : Nat)
   unfold window wordBytes at *
   omega
 
-/-- The reader issues full DMA word addresses. Masking off the top
-    two bits in the DE25 adapter selects the same Avalon word as before. -/
+/-- Dropping the CPU window bits from the AXI byte address preserves
+    the word offset and all five bits selecting a byte within the word. -/
 theorem translate (addr : BitVec 32) :
-    (addr.extractLsb' 5 27 &&& 0x1ffffff) = (addr.extractLsb' 5 25).zeroExtend 27 := by
+    addr.extractLsb' 0 30 = addr.extractLsb' 5 25 ++ addr.extractLsb' 0 5 := by
   bv_decide
 
-/-- Bit slice in hdmi_scanout.sv, including the two leading zeros on Avalon. -/
 theorem slice (addr : BitVec 32) :
-    ((addr.extractLsb' 5 25).zeroExtend 27).toNat = firstWord addr.toNat := by
+    (addr.extractLsb' 5 25).toNat = firstWord addr.toNat := by
   simp [firstWord, window, wordBytes, Nat.shiftRight_eq_div_pow]
   omega
 

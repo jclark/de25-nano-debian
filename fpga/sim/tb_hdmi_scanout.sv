@@ -1,4 +1,4 @@
-// Test bench for src/hdmi_scanout.sv.
+// Test bench for src/video_scanout.sv.
 //
 // What it does:
 //  - clocks the block at 148.5 MHz (pixel side) and 100 MHz (memory side);
@@ -75,7 +75,7 @@ module tb;
         vblanks++;
     end
 
-    hdmi_scanout #(.AW(FIFO_AW)) dut (
+    scanout_fixture #(.AW(FIFO_AW)) dut (
         .enable(enable), .fb_base(base), .events(events),
         .line_length(HA*4), .line_count(VA-1), .line_pitch(HA*4),
         .horizontal({16'(HT), 16'(HT-HBP), 16'(HA+HFP), 16'(HA)}),

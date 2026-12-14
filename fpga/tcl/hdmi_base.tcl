@@ -1,6 +1,6 @@
 # Platform Designer part of the HDMI video path, added to baseline_top.qsys:
 #  - a 148.5 MHz pixel clock PLL fed from the board's 50 MHz CLOCK2_50 (1920x1080 at 60 Hz);
-#  - an Avalon port for the video block's reads from LPDDR4B (connected in lpddr4b.tcl).
+#  - a read-only AXI4 port for the video block's reads from LPDDR4B (connected in lpddr4b.tcl).
 # Run: qsys-script --quartus-project=top.qpf --system-file=baseline_top.qsys --script=hdmi_base.tcl
 package require qsys
 proc setp {k v} { if {[catch {set_component_parameter_value $k $v} e]} { puts "SKIP $k: $e" } }
@@ -20,21 +20,20 @@ setp gui_number_of_clocks 1
 setp gui_output_clock_frequency0 148.5
 done hdmi_pll
 
-mk hdmi_span altera_address_span_extender
+mk video_axi altera_axi_bridge
+setp AXI_VERSION AXI4
 setp DATA_WIDTH 256
-setp BYTEENABLE_WIDTH 32
-setp MASTER_ADDRESS_WIDTH 40
-setp SLAVE_ADDRESS_WIDTH 27
-setp BURSTCOUNT_WIDTH 5
-setp SUB_WINDOW_COUNT 1
-setp MASTER_ADDRESS_DEF 0
-setp ENABLE_SLAVE_PORT false
-setp MAX_PENDING_READS 64
-done hdmi_span
+setp ADDR_WIDTH 30
+setp S0_ID_WIDTH 1
+setp M0_ID_WIDTH 1
+setp MAX_BURST_LENGTH_AXI4 16
+setp USE_PIPELINE 1
+setp ENABLE_AXI4_WRITE_ONLY_INTERFACE 0
+done video_axi
 
 add_connection hdmi_refclk.out_clk hdmi_pll.refclk
 add_connection u_shell_subsys.system_reset_n hdmi_pll.reset
-add_connection u_shell_subsys.system_clock hdmi_span.clock
+add_connection u_shell_subsys.system_clock video_axi.clk
 
 add_interface hdmi_clk50 clock sink
 set_interface_property hdmi_clk50 EXPORT_OF hdmi_refclk.in_clk
@@ -42,7 +41,7 @@ add_interface hdmi_pix_clk clock source
 set_interface_property hdmi_pix_clk EXPORT_OF hdmi_pll.outclk0
 add_interface hdmi_pll_locked conduit end
 set_interface_property hdmi_pll_locked EXPORT_OF hdmi_pll.locked
-add_interface hdmi_mem avalon slave
-set_interface_property hdmi_mem EXPORT_OF hdmi_span.windowed_slave
+add_interface hdmi_mem axi4 slave
+set_interface_property hdmi_mem EXPORT_OF video_axi.s0
 save_system
 puts SAVED

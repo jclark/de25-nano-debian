@@ -1,5 +1,5 @@
 #!/bin/sh
-# Optional AXI integration. Run from any directory with Verilator 5.
+# HDLCD AXI integration. Run from any directory with Verilator 5.
 set -eu
 cd "$(dirname "$0")/../.."
 obj=work/sim/hdlcd-axi

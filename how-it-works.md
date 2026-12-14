@@ -302,9 +302,12 @@ Base 0.9 supported only packed 1080p60.
 At vertical blanking the reader takes the next buffer address and line pitch
 together and raises the interrupt. Rows may have padding and may start within
 a memory word. The reader checks that the whole picture fits the DMA pool before
-fetching it. In base 0.11 the [reader](fpga/src/video_scanout.sv) uses full
-DMA addresses. The [board adapter](fpga/src/hdmi_scanout.sv) translates them
-to LPDDR4B word offsets and supplies the pool address and size to the overlay.
+fetching it. The [reader](fpga/src/video_scanout.sv) uses full DMA addresses.
+The [board package](fpga/src/hdmi_scanout.sv) translates them to LPDDR4B
+byte offsets and supplies the pool address and size to the overlay.
+Since base 0.12, [HDLCD](fpga/axi/hdlcd_axi.sv) and the CPU share an AXI4
+memory path. The FPGA [keeps requests in order](fpga/README.md#the-video-block-when-the-memory-is-busy)
+and gives the display four arbitration shares to the CPU's one.
 
 Older cores through base 0.8 describe a single `simple-framebuffer`. The kernel still
 includes simplefb. Only those cores run `de25-hdmi-init.service` to configure the

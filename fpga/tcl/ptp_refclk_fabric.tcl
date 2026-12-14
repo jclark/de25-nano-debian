@@ -6,34 +6,47 @@
 package require qsys
 proc setp {k v} { set_component_parameter_value $k $v }
 
-# The display registers need the same bridge at 0x20010400, with a 1 KiB span.
-foreach {name bits offset} {ptp_ref 5 0x00010100 hdlcd 10 0x00010400} {
-    set bridge u_${name}_bridge
-    add_component $bridge ip/fabric_subsys/${name}_bridge.ip altera_avalon_mm_bridge
-    load_component $bridge
-    setp DATA_WIDTH 32
-    setp SYMBOL_WIDTH 8
-    setp ADDRESS_UNITS SYMBOLS
-    setp USE_AUTO_ADDRESS_WIDTH 0
-    setp ADDRESS_WIDTH $bits
-    setp BURSTCOUNT_WIDTH 1
-    setp MAX_BURST_SIZE 1
-    setp MAX_PENDING_RESPONSES 1
-    setp PIPELINE_COMMAND 1
-    setp PIPELINE_RESPONSE 1
-    setp USE_RESPONSE 0
-    setp USE_WRITERESPONSE 0
-    setp LINEWRAPBURSTS 0
-    save_component
-    reload_component_footprint $bridge
+set bridge u_ptp_ref_bridge
+add_component $bridge ip/fabric_subsys/ptp_ref_bridge.ip altera_avalon_mm_bridge
+load_component $bridge
+setp DATA_WIDTH 32
+setp SYMBOL_WIDTH 8
+setp ADDRESS_UNITS SYMBOLS
+setp USE_AUTO_ADDRESS_WIDTH 0
+setp ADDRESS_WIDTH 5
+setp BURSTCOUNT_WIDTH 1
+setp MAX_BURST_SIZE 1
+setp MAX_PENDING_RESPONSES 1
+setp PIPELINE_COMMAND 1
+setp PIPELINE_RESPONSE 1
+setp USE_RESPONSE 0
+setp USE_WRITERESPONSE 0
+setp LINEWRAPBURSTS 0
+save_component
+reload_component_footprint $bridge
 
-    add_connection u_system_clock.out_clk $bridge.clk
-    add_connection u_system_reset.out_reset $bridge.reset
-    add_connection u_peripherals_mm_bridge.m0 $bridge.s0
-    set_connection_parameter_value u_peripherals_mm_bridge.m0/$bridge.s0 baseAddress $offset
+add_connection u_system_clock.out_clk $bridge.clk
+add_connection u_system_reset.out_reset $bridge.reset
+add_connection u_peripherals_mm_bridge.m0 $bridge.s0
+set_connection_parameter_value u_peripherals_mm_bridge.m0/$bridge.s0 baseAddress 0x00010100
 
-    add_interface ${name}_csr avalon master
-    set_interface_property ${name}_csr EXPORT_OF $bridge.m0
-}
+add_interface ptp_ref_csr avalon master
+set_interface_property ptp_ref_csr EXPORT_OF $bridge.m0
+
+# HDLCD at 0x20010400, a 1 KiB AXI4-Lite register window on the same
+# peripheral bus. The framebuffer uses the separate full AXI4 bridge.
+add_component u_hdlcd_bridge ip/fabric_subsys/hdlcd_bridge.ip altera_axi_bridge
+load_component u_hdlcd_bridge
+setp AXI_VERSION AXI4-Lite
+setp DATA_WIDTH 32
+setp ADDR_WIDTH 10
+save_component
+reload_component_footprint u_hdlcd_bridge
+add_connection u_system_clock.out_clk u_hdlcd_bridge.clk
+add_connection u_system_reset.out_reset u_hdlcd_bridge.clk_reset
+add_connection u_peripherals_mm_bridge.m0 u_hdlcd_bridge.s0
+set_connection_parameter_value u_peripherals_mm_bridge.m0/u_hdlcd_bridge.s0 baseAddress 0x00010400
+add_interface hdlcd_csr axi4lite master
+set_interface_property hdlcd_csr EXPORT_OF u_hdlcd_bridge.m0
 save_system
 puts SAVED

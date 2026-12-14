@@ -72,7 +72,7 @@ design=$src/terasic-de25-nano-devkit/baseline-a55
 sources_sum() {
     {
         (cd "$top/fpga" && find apply.sh ALTERA_TAG QUARTUS_VERSION hps-settings.txt \
-            top-level.patch tcl src constraints sim reports ext -type f ! -name README.md \
+            top-level.patch tcl src axi constraints sim reports ext -type f ! -name README.md \
             -exec sha256sum {} + | sed 's/  /  base:/')
         if [ -n "$core" ]; then
             (cd "$core" && {

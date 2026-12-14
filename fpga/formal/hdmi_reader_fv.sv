@@ -20,7 +20,7 @@ module hdmi_reader_fv (
     wire [4:0] burst;
     wire read;
     wire [3:0] events;
-    hdmi_scanout dut (
+    scanout_fixture dut (
         .enable(enable), .fb_base(fb_base), .events(events),
         .line_length(pitch), .line_pitch(pitch), .line_count(HEIGHT-1),
         .horizontal(64'(width_px)), .vertical(64'(HEIGHT)), .polarity(2'b11),

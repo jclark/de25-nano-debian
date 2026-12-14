@@ -1,4 +1,4 @@
-// Formal harness for the pixel side of src/hdmi_scanout.sv (hdmi_scanout.sby, task prove).
+// Formal harness for the pixel side of src/video_scanout.sv (hdmi_scanout.sby, task prove).
 // One formal clock. A small raster: 13x2 pixels in 18x6, so 2 words a line and 4 a frame.
 //
 // Environment: the pixel side is cut off from the memory side: the write pointer and the
@@ -34,7 +34,7 @@ module hdmi_scanout_pix_fv (
     wire [23:0] vid_d;
     wire        vid_de, vid_hs, vid_vs;
     /* verilator lint_off PINCONNECTEMPTY */
-    hdmi_scanout #(.AW(AW), .BURST(BURST)) dut (
+    scanout_fixture #(.AW(AW), .BURST(BURST)) dut (
         .line_length(4*HA), .line_pitch(4*HA), .line_count(VA-1),
         .horizontal({16'(HT), 16'(HA+HFP+HS), 16'(HA+HFP), 16'(HA)}),
         .vertical({16'(VT), 16'(VA+VFP+VS), 16'(VA+VFP), 16'(VA)}),

@@ -22,7 +22,7 @@ module tb_modes;
     logic mem_waitrequest = 0, mem_readdatavalid = 0;
 
     hdlcd_regs regs (.*);
-    hdmi_scanout dut (.mem_clk(clk), .mem_reset_n(reset_n), .pix_pll_locked(reset_n), .*);
+    scanout_fixture dut (.mem_clk(clk), .mem_reset_n(reset_n), .pix_pll_locked(reset_n), .*);
 
     task automatic store(input logic [9:0] a, input int value);
         @(negedge clk);

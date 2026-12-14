@@ -3,7 +3,7 @@
 ```mermaid
 flowchart LR
   a0(["Altera's reference design<br/>at ALTERA_TAG"]) --> ap["Apply the changes<br/>apply.sh"]
-  s1(["tcl/, top-level.patch, ext/,<br/>src/, constraints/"]) --> ap
+  s1(["tcl/, top-level.patch, ext/,<br/>src/, axi/, constraints/"]) --> ap
   d0(["a derived design's<br/>directory, if any"]) -.-> ap
   ap --> d[/"the applied design"/] --> q["Compile<br/>Quartus"] --> sof[/".sof"/] --> pfg["Split<br/>Quartus"]
   spl[/"u-boot-spl-dtb.hex<br/>from Task B"/] --> pfg
@@ -100,7 +100,7 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `tcl/export_connections.tcl` | Passes those connections up the three levels of the design |
 | `tcl/hps_settings.tcl`, `hps-settings.txt`, `BOOT_NAME` | The SoC settings as Platform Designer reports them, the record of them, and their name (`base`): see "The SoC settings" below |
 | `tcl/sys_pll.tcl` | Sets the system PLL's reference to the 50 MHz the board gives it (Altera's port of the design left it at 100 MHz, so the "100 MHz" system clock ran at 50 MHz) |
-| `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and an Avalon read port for the video block |
+| `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and a read-only AXI4 port for the video block |
 | `tcl/lpddr4b.tcl` | Configures the FPGA memory controller and connects the full HPS-to-FPGA bridge and the video reader to it |
 | `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The lightweight bridge registers for HDLCD and eth0's PTP clock controller, and the PTP PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
 | `tcl/no_niosv_fabric.tcl`, `tcl/no_niosv_base.tcl` | Remove Altera's Nios V processor and on-chip test memory. Export the full HPS-to-FPGA bridge to the memory controller. The top level ties off the unused FPGA-to-HPS and FPGA-to-SDRAM ports. |
@@ -108,7 +108,10 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
 | `src/hdlcd_regs.sv` | HDLCD registers and interrupt on the lightweight bridge |
 | `src/video_scanout.sv` | Reads XRGB8888 rows and generates progressive RGB video on a separate pixel clock |
-| `src/hdmi_scanout.sv` | DE25-Nano DMA pool, address translation and Avalon-MM connections for the reader |
+| `src/hdmi_scanout.sv` | DE25-Nano DMA pool and address translation |
+| `axi/hdlcd_axi.sv`, `axi/axi_lite_regs.sv` | Portable AXI4 framebuffer reader and AXI4-Lite control interface |
+| `axi/axi_id_queue.sv` | AXI transaction IDs for the shared LPDDR4B port |
+| `cosim/` | Verilator traffic test for the Quartus-generated AXI memory path |
 | `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives eth0 its output. Its header comment describes it and its registers. |
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
 | `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | The PLL's 10 MHz reference clock, read before the PLL's own constraints so that they make its 400 MHz clock from it; the controller's synchronisers |
@@ -344,7 +347,7 @@ offset on each row works too. The kernel needs the
 
 ### Reusing the display controller
 
-Two SystemVerilog modules implement the display controller. They use no
+Two SystemVerilog modules implement the core of the display controller. They use no
 vendor primitives. The DE25-Nano supplies the memory controller, clocks,
 interrupt routing, pin timing and HDMI transmitter.
 
@@ -375,58 +378,48 @@ together so no old responses can arrive after reset. Adapt the clock crossing
 constraints in [the top-level patch](top-level.patch) to the new hierarchy.
 Keep the first synchroniser stages separate from the pixel-side timing paths.
 
-There are two ways to connect these modules here.
-
-- The DE25-Nano uses [`hdmi_scanout`](src/hdmi_scanout.sv) to translate
-  DMA word addresses to LPDDR4B offsets and connect the Avalon-MM reader.
-  The board's register bridge drives `hdlcd_regs` directly. The overlay
-  takes its pool parameters from this adapter.
-- [`hdlcd_axi`](axi/hdlcd_axi.sv) connects both modules to a 32-bit
-  AXI4-Lite register port and a 256-bit read-only AXI4 port. Compile it with
-  [`axi_lite_regs`](axi/axi_lite_regs.sv) and the two reusable modules.
-  Supply local register addresses and a single AXI ID for reads. The adapter
-  uses byte addresses, incrementing bursts and an always-ready response
-  channel. It counts beats on issue, so the interconnect's RLAST and RID
-  outputs can be left open. Any nonzero RRESP signals an error. This optional
-  integration is outside the Quartus project.
+The DE25-Nano uses [`hdlcd_axi`](axi/hdlcd_axi.sv) and
+[`axi_lite_regs`](axi/axi_lite_regs.sv) with these two modules. Together
+they expose a 32-bit AXI4-Lite register port and a 256-bit read-only AXI4
+port. Supply local register addresses and a single AXI ID for reads.
+The controller issues incrementing bursts with byte addresses and keeps
+RREADY high. It counts beats on issue, so RLAST and RID can be left open.
+A nonzero RRESP signals an error. The existing lightweight peripheral bus
+feeds the register bridge. The framebuffer path uses AXI4 throughout.
 
 ### The video block when the memory is busy
 
-The video block reads about 500 MB/s from LPDDR4B, the FPGA's own 1 GiB chip. Linux
-accesses the same chip through the first window of the full HPS-to-FPGA bridge. The DMA pool
-starts at the beginning of that window. The DE25-Nano adapter uses the low 30 address
-bits as a byte offset into the chip. Its port takes addresses in 32-byte words.
+At 1080p60 the reader fetches about 500 MB/s from LPDDR4B, the FPGA's
+own 1 GiB chip. Linux maps it through the first window of the full
+HPS-to-FPGA bridge. [`hdmi_scanout`](src/hdmi_scanout.sv) defines the
+pool for both the overlay and the controller. After the controller
+checks the frame, the board takes the low 30 bits of the DMA byte address
+as an offset into the chip.
 
 `tcl/lpddr4b.tcl` reproduces the settings of Terasic's revision B demonstration
 `RTL_LPDDR4_AXI4_Test`, upgraded to Quartus 26.3. The instance for chip B in
 `EMIF_Qsys.qsys` uses the file named `EMIF_Qsys_emif_ddr4a_0.ip`. The data pins are
 wired in a different order on each chip. The EMIF calibrates from its own reference
-clock. Calibration can take several seconds. A reset bridge waits for both the system
-and the memory controller to be ready, then releases the video reader, its Avalon port
-and the shared memory bridge together on the 100 MHz system clock. The memory bridge
-holds `waitrequest` high during reset, so a CPU request can wait for calibration.
-The demonstration also reads calibration status for an LED. The base uses the controller's
-ready signal directly.
+clock. Calibration can take several seconds. The AXI bridges and arbiter
+start with the CPU. Resetting just the shared pipeline can drop requests
+because it can assert ready during reset. Until the controller is ready,
+the ID queues stall both address channels, the top level holds off write
+data and the display stays in reset. A reset bridge synchronizes release
+to the 100 MHz system clock.
 
-The 128-bit HPS bridge uses eight bits for AXI transaction IDs. The 256-bit memory port
-accepts seven. Platform Designer keeps the CPU's IDs on the HPS side. Video and CPU
-requests compete for the same Avalon bridge (`h2f_ram`), with four shares for video
-and one for the CPU. The bridge limits bursts to 16 words.
+Platform Designer widens the CPU path from 128 to 256 bits and arbitrates
+with four shares for video and one for the CPU. Bursts are limited to
+16 beats. The shared AXI4 bridge needs nine ID bits, eight from the CPU
+and one for the source. The memory controller accepts seven. The top level
+uses [two ID queues](axi/axi_id_queue.sv) to send every request to memory
+on ID zero. This keeps replies in order, including reads of different
+lengths. Separate queues hold up to 16 read IDs and 16 write IDs. A read ID
+stays at the head until the last beat transfers. A write ID retires when
+the write response transfers. AXI data and response codes pass through.
+Use this path for ordinary framebuffer memory with no exclusive accesses.
 
-Both readers must reach the memory controller with the same AXI ID. The generated
-AXI adapter remembers the length of each read burst in a FIFO. With separate IDs,
-AXI allows a short CPU read to finish ahead of an earlier 16-word video read. In
-simulation this made the adapter count a response against the wrong burst. Putting
-the arbiter on the input of the Avalon bridge gives the AXI adapter one requester,
-so reads complete in the order the adapter expects.
-
-The response FIFOs on both sides of `h2f_ram` use embedded memory. With the
-Platform Designer default of register storage, the LPDDR4B write-response FIFO
-and the bridge response FIFO together took about 9,300 ALMs in the first build.
-With embedded memory and the shared bridge, Quartus 26.3 reports about 42 ALMs
-for the two queues and 4,796 ALMs and 64 M20K blocks for the whole design.
-The fitter's resource report lists the two queues as `write_rsp_fifo` and
-`h2f_ram_s0_agent_rsp_fifo`.
+Cores 0.8 through 0.11 used a shared Avalon bridge to enforce ordering.
+Core 0.12 replaces that bridge and the video address span extender.
 
 The reader buffers 4096 words (220 microseconds of video) in a FIFO. When the FIFO runs
 empty, the words that are missing are shown black, 8 pixels each, and thrown away
@@ -572,24 +565,36 @@ and a stop and restart with a stalled request and delayed responses.
 Add `+edges` for widths from 1 through 64, a 4095-line frame and widths
 of 511, 512 and 513 pixels.
 
-The third command uses Verilator to test the optional AXI ports without
+The third command uses Verilator to test the AXI ports without
 board sources. With Icarus installed, it also runs the same checks in four-state
 simulation. It separates write addresses and data, stalls responses and
 checks a padded frame ending at the top of the 32-bit address space. It
 also rejects a frame one byte too long and injects a read error.
+
+After Quartus generates the design, run `fpga/cosim/run.sh` with the
+applied design directory as its optional first argument. It defaults to
+the base build. Python 3 and Verilator 5 exercise the generated AXI
+bridges, arbiter, reset circuitry and both ID queues with simulated CPU,
+display and memory endpoints. The test writes before calibration finishes,
+varies all eight CPU ID bits and overlaps stalled CPU reads with video
+bursts of different lengths. To change the stalls, pass
+`+verilator+seed+37` after the directory.
 
 ### The video block's formal checks
 
 ```
 fpga/formal/run.sh          # seconds
 fpga/formal/run.sh all      # also the long ones, side by side
-lean/check.sh               # address arithmetic, with Lean and Lake
+lean/check.sh               # RTL interface proofs and address arithmetic
 ```
 
 SymbiYosys uses the same tools as for eth0's clock controller. The AXI-Lite
 proof tracks each address, payload and response through stalls, simultaneous
 reads and writes, and reset. Its cover checks exercise both write orders,
-contention, stalled responses and recovery from reset.
+contention, stalled responses and recovery from reset. The AXI ID queue
+proof compares the circular queue with an independent shift register.
+It covers simultaneous push and pop, stalls, wraparound, full and reset
+with requests pending.
 
 `reader` uses 1080p with any starting address. `stride` uses two rows with arbitrary width
 and pitch. Both prove that bursts stay within their rows and the DMA pool,
@@ -597,6 +602,11 @@ split at the right boundary, advance to the next row and stay put during a
 stall. The memory can reset at any time and the pixel side can report any
 FIFO position or request a restart. `memcover` and `stridecover` exercise an
 invalid plane, an unaligned buffer, stalls and reset during a request.
+
+[The Lean interface specification](../lean/README.md) checks the portable
+controller against equations extracted from its SystemVerilog by Yosys.
+It covers AXI4-Lite transactions, register and interrupt state, DMA
+requests, burst accounting, raster timing and pixel outputs.
 
 `lean/Scanout.lean` proves the byte and word calculations for arbitrary rows.
 It checks that the last row bounds all the others, that a row needs at most

@@ -40,11 +40,11 @@ case $base_sv in
     "32'h"*) base_hex=$(echo "${base_sv#32\'h}" | tr -d _ | tr A-F a-f) ;;
     *) fail "FB_BASE in $sv is '$base_sv', expected the form 32'hXXXX_XXXX" ;;
 esac
-# The top level must use the module's default address, or this file is wrong. The top level's
-# instance of the module is in top-level.patch.
-if grep -q 'hdmi_scanout[[:space:]]*#' "$top/top-level.patch"; then
-    fail "the top level overrides hdmi_scanout's parameters; teach this script to read them"
-fi
+# Check that the controller uses the same package as this overlay.
+for param in FB_BASE FB_SIZE; do
+    grep -q "hdmi_scanout::$param" "$top/top-level.patch" ||
+        fail "expected hdmi_scanout::$param in the top level"
+done
 
 # Timing is programmable. Keep room for two 1080p XRGB8888 buffers.
 frame=$((1920 * 1080 * 4))
