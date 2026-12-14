@@ -1,4 +1,4 @@
-// eth0's PTP reference clock from the FPGA (fpga/README.md, "eth0's PTP clock from the FPGA").
+// The EMACs' PTP reference clock from the FPGA (fpga/README.md, "EMAC0's PTP clock from the FPGA").
 // All on the system clock (clk, 100 MHz) and its reset.
 //
 // References: pin[0] JP1 pin 1, pin[1] JP1 pin 3, pin[2] JP2 pin 1, pin[3] JP2 pin 3 (10 MHz

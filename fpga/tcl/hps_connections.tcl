@@ -33,7 +33,7 @@ set_component_parameter_value EMAC1_Mode RGMII_with_MDIO
 # register, one bit for all of them (dwmac-socfpga does, when a MAC's device tree node has
 # altr,f2h_ptp_ref_clk; it needs BL31 from de25-nano-u-boot 0.6 on). The base core gives
 # the input the system clock, and its PLL's 400 MHz, made from a 10 MHz pin or the board
-# clock, once U-Boot asks for it (src/ptp_refclk.sv): when "de25-fpga set eth0-clock" has
+# clock, once U-Boot asks for it (src/ptp_refclk.sv): when "de25-fpga set emac0-clock" has
 # turned it on, which also installs the overlay with the property.
 set_component_parameter_value FPGA_EMAC_PTP_clk_en true
 save_component

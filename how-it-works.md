@@ -64,8 +64,8 @@ Altera configures this chip in two phases, in what it calls HPS boot first mode:
    the board unable to restart until it is power cycled). If the flash cannot be read, it
    loads the file unchecked. `de25-fpga select` puts the file there; a board with the
    factory flash contents does not accept a core image, and the script does not offer it
-   one. Then, if `eth0-clock.txt` is on partition 1, it has the core make eth0's PTP clock
-   ([eth0's PTP clock from the FPGA](#eth0s-ptp-clock-from-the-fpga)).
+   one. Then, if `emac0-clock.txt` is on partition 1, it has the core make EMAC0's PTP clock
+   ([EMAC0's PTP clock from the FPGA](#emac0s-ptp-clock-from-the-fpga)).
 4. On partition 2 it reads the boot menu. The menu has an entry for each installed kernel; the
    first, the newest, is the default. From the entry U-Boot loads the kernel, the device tree
    from that kernel's own directory and, if the core image loaded, the overlay, which it
@@ -177,9 +177,9 @@ edge. The signals are 3.3 V logic.
 
 | Pin | JP1 | In Linux | JP2 | In Linux |
 |---|---|---|---|---|
-| 1 | 10 MHz in (input) | eth0's PTP clock, if set to `jp1-1` | 10 MHz in (input) | eth0's PTP clock, if set to `jp2-1` |
+| 1 | 10 MHz in (input) | EMAC0's PTP clock, if set to `jp1-1` | 10 MHz in (input) | EMAC0's PTP clock, if set to `jp2-1` |
 | 2 | 0 V (a return for pin 1) | | 0 V (a return for pin 1) | |
-| 3 | 10 MHz in (input) | eth0's PTP clock, if set to `jp1-3` | 10 MHz in (input) | eth0's PTP clock, if set to `jp2-3` |
+| 3 | 10 MHz in (input) | EMAC0's PTP clock, if set to `jp1-3` | 10 MHz in (input) | EMAC0's PTP clock, if set to `jp2-3` |
 | 4 | 0 V (a return for pin 3) | | 0 V (a return for pin 3) | |
 | 6 | PPS out (output) | The Ethernet PTP clock, periodic output channel 1 | | |
 | 8 | UART0 TX (output) | `/dev/ttyS1` | | |
@@ -208,11 +208,14 @@ used as it is.
 The I2C pins have only the FPGA's weak internal pull-ups; a device on those buses may need
 its own pull-up resistors.
 
-### eth0's PTP clock from the FPGA
+### EMAC0's PTP clock from the FPGA
 
-eth0's PTP hardware clock (the PHC, `/dev/ptp0` with the base core: the clock `ptp4l` and
-`phc2sys` steer, which timestamps eth0's packets) counts a 400 MHz clock. By default that is
-eth0's own, made in the SoC from the board's 25 MHz crystal, and nothing in this section
+EMAC0 is the SoC's first Ethernet MAC, the one the board's Ethernet port is on. Its network
+interface is `end0` on a card from the image; nothing here depends on that name.
+
+EMAC0's PTP hardware clock (the PHC, `/dev/ptp0` with the base core: the clock `ptp4l` and
+`phc2sys` steer, which timestamps its packets) counts a 400 MHz clock. By default that is
+EMAC0's own, made in the SoC from the board's 25 MHz crystal, and nothing in this section
 changes it until you ask.
 
 As an advanced feature, the FPGA can make that clock instead, from a 10 MHz reference (a
@@ -224,54 +227,54 @@ driven. It needs a core built on `de25-nano-core-base` 0.6 or later (the base co
 One command sets it, and it takes effect at the next boot:
 
 ```
-sudo de25-fpga set eth0-clock jp1-3      # or jp1-1, jp2-1, jp2-3: a 10 MHz on that pin
-sudo de25-fpga set eth0-clock board      # the board clock, made by the FPGA
-sudo de25-fpga set eth0-clock internal   # eth0's own clock again: the default
+sudo de25-fpga set emac0-clock jp1-3      # or jp1-1, jp2-1, jp2-3: a 10 MHz on that pin
+sudo de25-fpga set emac0-clock board      # the board clock, made by the FPGA
+sudo de25-fpga set emac0-clock internal   # EMAC0's own clock again: the default
 sudo reboot
 de25-fpga status
 ```
 
-`set eth0-clock` with a pin or `board` installs an overlay, `/boot/dtbo/eth0-fpga-clock.dtbo`,
-that tells Linux to take eth0's PTP clock from the FPGA (`altr,f2h_ptp_ref_clk`; Linux then
-says `PTP reference clock of all EMACs now from the FPGA`), and writes
-`/boot/firmware/eth0-clock.txt`, which tells U-Boot what the FPGA is to make it from.
-`internal` removes both.
+`set emac0-clock` with a pin or `board` installs an overlay,
+`/boot/dtbo/emac0-fpga-clock.dtbo`, that tells Linux to take EMAC0's PTP clock from the FPGA
+(`altr,f2h_ptp_ref_clk`), and writes `/boot/firmware/emac0-clock.txt`, which tells U-Boot what
+the FPGA is to make it from. `internal` removes both. Release 0.3.1 called the setting
+`eth0-clock`; the upgrade to U-Boot 0.8 moves a setting made under that name.
 
 At each boot with the setting, U-Boot has the core make the clock, once. A pin is checked
 first: its rate, counted over two 10 ms gates, must be within 0.25% of 10 MHz, and then the
 core's PLL must lock on it and stay locked for 1.3 ms. That takes about 20 ms. If the pin
-fails, the core uses the board clock instead, so eth0 always has the clock Linux is told
+fails, the core uses the board clock instead, so EMAC0 always has the clock Linux is told
 about; the check is not repeated until the next boot. The serial console has lines beginning
-`eth0 clock:`, and `de25-fpga status` says what happened:
+`EMAC0 PTP clock:`, and `de25-fpga status` says what happened:
 
 ```
-eth0 clock setting: jp1-3 (made by the FPGA from the 10 MHz on JP1 pin 3)
-eth0 clock at this boot: 400 MHz made by the FPGA from the 10 MHz on JP1 pin 3
+EMAC0 (end0) PTP clock setting: jp1-3 (made by the FPGA from the 10 MHz on JP1 pin 3)
+EMAC0 PTP clock at this boot: 400 MHz made by the FPGA from the 10 MHz on JP1 pin 3
 ```
 
 or, for instance:
 
 ```
-eth0 clock at this boot: 400 MHz made by the FPGA from the board clock
+EMAC0 PTP clock at this boot: 400 MHz made by the FPGA from the board clock
   (no 10 MHz on JP1 pin 3: 0 edges in 10 ms, 10 MHz gives 100000)
 ```
 
-Once in use the clock is not checked again. If the reference stops while Linux runs, eth0's
-PTP clock stops with it; the core records that its PLL lost its lock (bit 17 of its STATUS
+Once in use the clock is not checked again. If the reference stops while Linux runs,
+EMAC0's PTP clock stops with it; the core records that its PLL lost its lock (bit 17 of its STATUS
 register, [fpga/README.md](fpga/README.md)), and nothing changes back until the next boot.
-Without a core loaded the overlay is not applied, and eth0 uses its own clock.
+Without a core loaded the overlay is not applied, and EMAC0 uses its own clock.
 
-To go back: `sudo de25-fpga set eth0-clock internal`, and reboot. One bit in the SoC,
+To go back: `sudo de25-fpga set emac0-clock internal`, and reboot. One bit in the SoC,
 `ptp_clk_sel`, chooses the FPGA's clock for all its Ethernet MACs at once; Linux sets it, and a
 cold reset of the SoC clears it. An ordinary reboot is one on this board (U-Boot's first stage
 says `Reset state: Cold`), as is a power cycle. Only after a warm reset (asked for with the
 kernel's `reboot=warm`, say) would the bit still choose the FPGA's clock while Linux takes
-eth0's own clock for granted, and the PHC run at the wrong rate (a quarter of it with the base
-core, which then gives the 100 MHz system clock); `sudo de25-fpga status` says so, from the
-kernel's warning `PTP reference clock is from the FPGA, but altr,f2h_ptp_ref_clk is not set`.
+EMAC0's own clock for granted, and the PHC run at the wrong rate (a quarter of it with the base
+core, which then gives the 100 MHz system clock). Nothing reports that: after a warm reset
+from a boot that used the FPGA's clock, reboot again normally.
 
-On derby (7 December 2026) the board clock and eth0's own clock ran at the same rate to better
-than 0.1 ppm: both seem to come from one oscillator on the board. So `board` is not a
+On one board (7 December 2026) the board clock and EMAC0's own clock ran at the same rate
+to better than 0.1 ppm: both seem to come from one oscillator on the board. So `board` is not a
 different clock from `internal` there, only the path a 10 MHz pin falls back to.
 
 ### HDMI

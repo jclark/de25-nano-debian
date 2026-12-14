@@ -72,7 +72,7 @@ tools)
     install -m 644 "$t/de25-fan.default" "$stage/etc/default/de25-fan"
     gzip -9n -c "$t/man/de25-fpga.8" > "$stage/usr/share/man/man8/de25-fpga.8.gz"
     install -d "$stage/usr/lib/de25-nano"
-    dtc -q -I dts -O dtb -o "$stage/usr/lib/de25-nano/eth0-fpga-clock.dtbo" "$t/eth0-fpga-clock.dtso"
+    dtc -q -I dts -O dtb -o "$stage/usr/lib/de25-nano/emac0-fpga-clock.dtbo" "$t/emac0-fpga-clock.dtso"
     echo /etc/default/de25-fan > "$stage/DEBIAN/conffiles"
     copyright de25-nano-fpga-tools < "$here/../LICENSE"
     script postinst <<'EOF'
@@ -94,8 +94,10 @@ if [ "$1" = remove ]; then
 fi
 EOF
     # It cannot manage release 0.2's boot package, whose HPS image is where it does not look:
-    # an upgrade that cannot remove that package (apt upgrade) keeps the old tools too.
-    EXTRA_FIELDS="Breaks: de25-nano-boot-base (<< 0.3)" \
+    # an upgrade that cannot remove that package (apt upgrade) keeps the old tools too. And
+    # it names the PTP clock setting emac0-clock, which U-Boot's boot script reads only from
+    # 0.8 on (0.7 read eth0-clock.txt).
+    EXTRA_FIELDS="Breaks: de25-nano-boot-base (<< 0.3), de25-nano-u-boot (<< 0.8)" \
     control de25-nano-fpga-tools "$version" all "u-boot-menu, mtd-utils, i2c-tools, kmod" \
         "DE25-Nano: de25-fpga, for the FPGA's core image and the flash" <<'EOF'
 de25-fpga chooses the core image that U-Boot loads into the FPGA at boot, and has the
@@ -142,7 +144,7 @@ if [ "$1" = configure ]; then
     de25-fpga hook u-boot
 fi
 EOF
-    control de25-nano-u-boot "$version" arm64 "de25-nano-fpga-tools (>= 0.3)" \
+    control de25-nano-u-boot "$version" arm64 "de25-nano-fpga-tools (>= 0.6)" \
         "DE25-Nano: U-Boot and its boot script, for the SD card" <<'EOF'
 U-Boot (with TF-A's BL31 inside u-boot.itb) and the boot script that go on the SD
 card's FAT partition. The SPL in the board's flash loads u-boot.itb; it works whatever

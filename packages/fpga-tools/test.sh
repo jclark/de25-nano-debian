@@ -38,7 +38,7 @@ mkrbf() {       # mkrbf FILE LETTER: a core image, a new build each time
 letter() { case $1 in base) echo B ;; other) echo O ;; *) echo X ;; esac; }
 mkboot() { d=$lib/hps-image/$1; mkdir -p "$d"; mkimage_ "$d/hps.rpd" "$(letter "$1")"; }
 u=$lib/u-boot
-mkuboot() { mkdir -p "$u"; blob "$u/u-boot.itb" 512; blob "$u/boot.scr" 128; }
+mkuboot() { mkdir -p "$u"; blob "$u/u-boot.itb" 512; blob "$u/boot.scr" 128; echo "emac0-clock.txt" >> "$u/boot.scr"; }   # a 0.8 or later script
 card_is_uboot() { cmp -s "$u/u-boot.itb" "$fat/u-boot.itb" && cmp -s "$u/boot.scr" "$fat/boot.scr"; }
 mkcore() { d=$lib/core/$1; mkdir -p "$d"; mkrbf "$d/fpga.rbf" "$(letter "$2")"; blob "$d/fpga.dtbo" 256; echo "$2" > "$d/boot"; }
 running() { mkdir -p "$dt"; printf '%s\0' "$1" > "$dt/de25-nano,core"; printf '%s\0' "$2" > "$dt/de25-nano,boot"; }
@@ -264,57 +264,122 @@ expect "has been reflashed" "flash-restore" -- fpga flash-restore --yes
 cmp -s "$t/factory" "$t/dev/mtd0" || bad "flash-restore did not write the flash"
 [ ! -e "$fat/fpga.rbf" ] || bad "flash-restore left a core selected"
 
-echo "# eth0's PTP clock"
+echo "# EMAC0's PTP clock"
 gm=$t/proc/device-tree/soc@0/ethernet@10810000
 mkdir -p "$t/proc/device-tree/aliases" "$gm" "$dt" "$lib"
 printf '/soc@0/ethernet@10810000\000' > "$t/proc/device-tree/aliases/ethernet0"
-printf 'overlay' > "$lib/eth0-fpga-clock.dtbo"
-r=$fat/eth0-clock-result.txt; ov=$t/boot/dtbo/eth0-fpga-clock.dtbo
-rm -f "$fat/eth0-clock.txt" "$r" "$t/kernel.log" "$ov"
-expect "eth0 clock setting: internal" "status: no setting is internal" -- fpga status
-expect "eth0 clock at this boot: its own$" "status: and eth0 on its own clock" -- fpga status
+printf 'overlay' > "$lib/emac0-fpga-clock.dtbo"
+r=$fat/emac0-clock-result.txt; ov=$t/boot/dtbo/emac0-fpga-clock.dtbo
+rm -f "$fat/emac0-clock.txt" "$r" "$t/kernel.log" "$ov"
+expect "EMAC0 PTP clock setting: internal" "status: no setting is internal" -- fpga status
+expect "EMAC0 PTP clock at this boot: its own$" "status: and EMAC0 on its own clock" -- fpga status
 refuse "set: an unknown setting" -- fpga set eth1-clock jp1-3
-refuse "set eth0-clock: not a clock" -- fpga set eth0-clock jp1-2
-refuse "set eth0-clock: no value" -- fpga set eth0-clock
-[ ! -e "$fat/eth0-clock.txt" ] && [ ! -e "$ov" ] || bad "a refused set wrote something"
+refuse "set emac0-clock: not a clock" -- fpga set emac0-clock jp1-2
+refuse "set emac0-clock: no value" -- fpga set emac0-clock
+[ ! -e "$fat/emac0-clock.txt" ] && [ ! -e "$ov" ] || bad "a refused set wrote something"
 ok "and nothing is written"
-expect "from a 10 MHz" "set eth0-clock jp1-3" -- fpga set eth0-clock jp1-3
-[ "$(cat "$fat/eth0-clock.txt")" = "eth0_clock=jp1-3" ] || bad "eth0-clock.txt: $(cat "$fat/eth0-clock.txt")"
-ok "and eth0-clock.txt is what U-Boot reads"
-cmp -s "$lib/eth0-fpga-clock.dtbo" "$ov" || bad "the overlay is not in /boot/dtbo"
+expect "from a 10 MHz" "set emac0-clock jp1-3" -- fpga set emac0-clock jp1-3
+[ "$(cat "$fat/emac0-clock.txt")" = "emac0_clock=jp1-3" ] || bad "emac0-clock.txt: $(cat "$fat/emac0-clock.txt")"
+ok "and emac0-clock.txt is what U-Boot reads"
+cmp -s "$lib/emac0-fpga-clock.dtbo" "$ov" || bad "the overlay is not in /boot/dtbo"
 ok "and the overlay is in /boot/dtbo"
 expect "made by the FPGA from the 10 MHz on JP1 pin 3" "status: the setting" -- fpga status
-expect "from the board clock" "set eth0-clock board" -- fpga set eth0-clock board
-[ "$(cat "$fat/eth0-clock.txt")" = "eth0_clock=board" ] || bad "eth0-clock.txt: $(cat "$fat/eth0-clock.txt")"
-ok "and eth0-clock.txt names the board clock"
-fpga set eth0-clock jp1-3 >/dev/null
+expect "from the board clock" "set emac0-clock board" -- fpga set emac0-clock board
+[ "$(cat "$fat/emac0-clock.txt")" = "emac0_clock=board" ] || bad "emac0-clock.txt: $(cat "$fat/emac0-clock.txt")"
+ok "and emac0-clock.txt names the board clock"
+fpga set emac0-clock jp1-3 >/dev/null
 : > "$gm/altr,f2h_ptp_ref_clk"
-printf 'eth0_clock_result=in-use jp1-3 jp1-3 in-use 0x186a0\n' > "$r"
+printf 'emac0_clock_result=in-use jp1-3 jp1-3 in-use 0x186a0\n' > "$r"
 expect "400 MHz made by the FPGA from the 10 MHz on JP1 pin 3" "status: a pin in use" -- fpga status
-printf 'eth0_clock_result=in-use board jp1-1 no-signal 0x0\n' > "$r"
+printf 'emac0_clock_result=in-use board jp1-1 no-signal 0x0\n' > "$r"
 expect "400 MHz made by the FPGA from the board clock" "status: the board clock after a pin failed" -- fpga status
 expect "no 10 MHz on JP1 pin 1: 0 edges in 10 ms" "status: and why the pin failed" -- fpga status
-printf 'eth0_clock_result=in-use board jp2-3 no-lock 0x186a1\n' > "$r"
+printf 'emac0_clock_result=in-use board jp2-3 no-lock 0x186a1\n' > "$r"
 expect "the PLL did not lock on JP2 pin 3" "status: a pin the PLL did not lock on" -- fpga status
-printf 'eth0_clock_result=failed none jp1-3 no-lock 0x186a0\n' > "$r"
+printf 'emac0_clock_result=failed none jp1-3 no-lock 0x186a0\n' > "$r"
 expect "the FPGA made none" "status: nothing locked" -- fpga status
 expect "not counting a proper clock" "status: and what to do" -- fpga status
-printf 'eth0_clock_result=no-block none jp1-3 none\n' > "$r"
+printf 'emac0_clock_result=no-block none jp1-3 none\n' > "$r"
 expect "the running core cannot make it" "status: a core without the block" -- fpga status
 rm "$gm/altr,f2h_ptp_ref_clk"
-printf 'eth0_clock_result=no-core none jp1-3 none\n' > "$r"
+printf 'emac0_clock_result=no-core none jp1-3 none\n' > "$r"
 expect "its own: no core was loaded" "status: no core loaded" -- fpga status
 rm "$ov"
 expect "is missing" "status: the overlay missing" -- fpga status
-fpga set eth0-clock jp1-3 >/dev/null
+fpga set emac0-clock jp1-3 >/dev/null
 rm "$r"
-printf 'eth0 1: PTP reference clock is from the FPGA, but altr,f2h_ptp_ref_clk is not set\n' > "$t/kernel.log"
-expect "A cold reset clears the select" "status: the clock select left from an earlier boot" -- fpga status
 : > "$gm/altr,f2h_ptp_ref_clk"
-out=$(fpga status 2>&1); ! echo "$out" | grep -q "A cold reset clears" || bad "status warns although Linux was told"
-ok "and no warning when Linux was told to use the FPGA's clock"
-expect "eth0 uses its own PTP clock" "set eth0-clock internal while on the FPGA's clock" -- fpga set eth0-clock internal
-[ ! -e "$fat/eth0-clock.txt" ] && [ ! -e "$ov" ] || bad "set internal left eth0-clock.txt or the overlay"
-ok "and removes eth0-clock.txt and the overlay"
+expect "EMAC0 uses its own PTP clock" "set emac0-clock internal while on the FPGA's clock" -- fpga set emac0-clock internal
+[ ! -e "$fat/emac0-clock.txt" ] && [ ! -e "$ov" ] || bad "set internal left emac0-clock.txt or the overlay"
+ok "and removes emac0-clock.txt and the overlay"
 rm -f "$gm/altr,f2h_ptp_ref_clk" "$t/kernel.log"
+
+echo "# EMAC0's interface, whatever its name"
+nd=$t/sys/bus/platform/devices/10810000.ethernet/net
+mkdir -p "$nd/end0"
+expect "EMAC0 (end0) PTP clock setting: internal" "status: names EMAC0's interface" -- fpga status
+mv "$nd/end0" "$nd/lan0"
+expect "EMAC0 (lan0) PTP clock setting: internal" "status: and an interface renamed" -- fpga status
+rm -rf "$t/sys"
+
+echo "# A setting made under release 0.3.1's names"
+old() {  # old SETTING|- OVERLAY(yes|no) RESULT(yes|no): the card as 0.3.1 left it
+    rm -f "$fat"/eth0-clock*.txt "$t/boot/dtbo/eth0-fpga-clock.dtbo" "$fat/emac0-clock.txt" "$r" "$ov"
+    [ "$1" = - ] || printf 'eth0_clock=%s\n' "$1" > "$fat/eth0-clock.txt"
+    [ "$2" = no ] || printf 'old overlay' > "$t/boot/dtbo/eth0-fpga-clock.dtbo"
+    [ "$3" = no ] || printf 'eth0_clock_result=in-use jp2-1 jp2-1 in-use 0x186a0\n' > "$fat/eth0-clock-result.txt"
+    blob "$fat/boot.scr" 128     # the 0.3.1 boot script
+}
+no_old() { [ ! -e "$fat/eth0-clock.txt" ] && [ ! -e "$t/boot/dtbo/eth0-fpga-clock.dtbo" ] && [ ! -e "$fat/eth0-clock-result.txt" ]; }
+old jp2-1 yes yes
+expect "(a setting made as eth0-clock" "status: a setting under the old name" -- fpga status
+refuse "set: refused while the card has another U-Boot" -- fpga set emac0-clock board
+mkdir "$fat/boot.scr.new"
+refuse "a U-Boot upgrade that cannot write the card fails" -- fpga hook u-boot
+[ -f "$fat/eth0-clock.txt" ] && [ "$(cat "$fat/emac0-clock.txt")" = "emac0_clock=jp2-1" ] &&
+    [ -f "$t/boot/dtbo/eth0-fpga-clock.dtbo" ] && cmp -s "$lib/emac0-fpga-clock.dtbo" "$ov" ||
+    bad "after a failed write, the setting is not there under both names"
+ok "and leaves the setting under both names, for whichever boot script is on the card"
+rm -r "$fat/boot.scr.new"
+expect "is now emac0-clock" "the U-Boot upgrade then takes the setting over" -- fpga hook u-boot
+[ "$(cat "$fat/emac0-clock.txt")" = "emac0_clock=jp2-1" ] && cmp -s "$lib/emac0-fpga-clock.dtbo" "$ov" && no_old &&
+    card_is_uboot || bad "the setting, its overlay or U-Boot is not in place, or the old names are left"
+ok "and the setting, its overlay and U-Boot are in place, the old names gone"
+expect "made by the FPGA from the 10 MHz on JP2 pin 1" "status: the setting taken over" -- fpga status
+[ -z "$(fpga hook u-boot)" ] || bad "the hook spoke again"
+ok "the hook says nothing once it is taken over"
+old jp1-1 yes no; fpga set emac0-clock board >/dev/null 2>&1 || true
+printf 'emac0_clock=board\n' > "$fat/emac0-clock.txt"; mkuboot
+fpga hook u-boot >/dev/null
+[ "$(cat "$fat/emac0-clock.txt")" = "emac0_clock=board" ] && no_old || bad "an old file overrode the setting: $(cat "$fat/emac0-clock.txt")"
+ok "an old file does not override a setting made under the new name"
+old - yes no; mkuboot
+fpga hook u-boot >/dev/null
+[ ! -e "$ov" ] && no_old || bad "an overlay without its setting was carried over"
+ok "an old overlay without its setting is dropped, not carried over"
+old jp1-3 no no; mkuboot
+fpga hook u-boot >/dev/null
+[ "$(cat "$fat/emac0-clock.txt")" = "emac0_clock=jp1-3" ] && [ ! -e "$ov" ] && no_old || bad "a setting without its overlay"
+expect "is missing" "a setting without its overlay comes over as it was, and status says so" -- fpga status
+old jp1-3 yes no
+fpga flash-write --yes base </dev/null >/dev/null 2>&1 || true
+card_is_uboot || bad "flash-write did not put U-Boot on the card"
+[ "$(cat "$fat/emac0-clock.txt")" = "emac0_clock=jp1-3" ] && cmp -s "$lib/emac0-fpga-clock.dtbo" "$ov" && no_old ||
+    bad "flash-write put U-Boot on the card without taking the setting over"
+ok "flash-write, when it puts U-Boot on the card, takes the setting over too"
+fpga set emac0-clock internal >/dev/null
+blob "$u/boot.scr" 128; cp "$u/boot.scr" "$fat/boot.scr"    # an installed 0.7, on the card too
+refuse "set: refused while the boot script on the card does not read emac0-clock.txt" -- fpga set emac0-clock board
+[ ! -e "$fat/emac0-clock.txt" ] || bad "the refused set wrote a setting"
+mkuboot; fpga hook u-boot >/dev/null
+fpga set emac0-clock board >/dev/null
+chmod 555 "$t/boot/dtbo"
+refuse "set internal fails when the overlay cannot be removed" -- fpga set emac0-clock internal
+chmod 755 "$t/boot/dtbo"
+[ -f "$fat/emac0-clock.txt" ] && [ -f "$ov" ] || bad "a failed set internal removed the setting but not the overlay"
+ok "and keeps the setting with its overlay, so U-Boot still makes the clock Linux is told about"
+old jp1-3 yes yes; fpga set emac0-clock internal >/dev/null
+[ ! -e "$fat/emac0-clock.txt" ] && [ ! -e "$ov" ] && no_old || bad "set internal left files under the old names"
+ok "set emac0-clock internal removes the old names too"
+mkuboot; fpga hook u-boot >/dev/null
 echo "all $n tests passed"

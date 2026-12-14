@@ -133,7 +133,7 @@ Stage two, on top:
 - A reader that follows HDLCD: the address in FB_BASE, less the bridge window's base, is a
   place in the chip; each line starts at its own address (base plus line times pitch), which
   need not be a multiple of a word. This is the large piece of logic of stage two.
-- The register block behind the lightweight bridge, 0x250 bytes, clear of eth0's clock
+- The register block behind the lightweight bridge, 0x250 bytes, clear of EMAC0's PTP clock
   controller at 0x20010100.
 - One interrupt line from the FPGA to the SoC. Those 32 lines are part of what a derived
   design may use, so keeping one for the base changes that interface.

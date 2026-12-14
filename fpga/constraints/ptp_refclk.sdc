@@ -1,4 +1,4 @@
-# Timing of eth0's PTP reference clock (src/ptp_refclk.sv), read after the IP constraint files
+# Timing of the EMACs' PTP reference clock (src/ptp_refclk.sv), read after the IP constraint files
 # (this file is listed last in baseline_a55.qsf). The PLL's clocks come from ptp_refclk_in.sdc and
 # the PLL's IP. Nothing in the fabric is clocked by the PLL or by the 10 MHz pins: the PLL's
 # output goes only through the controller's clock mux to the SoC, and the pins reach logic only

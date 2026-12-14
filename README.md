@@ -13,7 +13,7 @@ pulse-per-second (PPS) signal in hardware, so the DE25-Nano can serve as a PTP g
 with [SatPulse](https://satpulse.net/), or as an NTP server with chrony using a PHC refclock
 with `extpps`.
 As an advanced feature, the PHC can also be clocked from a 10 MHz reference on a header pin
-([how-it-works.md](how-it-works.md), "eth0's PTP clock from the FPGA").
+([how-it-works.md](how-it-works.md), "EMAC0's PTP clock from the FPGA").
 
 There are two ways to use it:
 

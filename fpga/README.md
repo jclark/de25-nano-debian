@@ -40,7 +40,7 @@ What the base core gives Linux:
 
 | On the board | In Linux |
 |---|---|
-| JP1 and JP2 pins 1 and 3, inputs; pins 2 and 4, driven low | When set up (`de25-fpga set eth0-clock`), eth0's PTP clock made by the FPGA from a 10 MHz reference on one of the inputs (below, "eth0's PTP clock from the FPGA"); by default eth0 uses its own |
+| JP1 and JP2 pins 1 and 3, inputs; pins 2 and 4, driven low | When set up (`de25-fpga set emac0-clock`), EMAC0's PTP clock made by the FPGA from a 10 MHz reference on one of the inputs (below, "EMAC0's PTP clock from the FPGA"); by default EMAC0 uses its own |
 | JP1 pin 14, input | PTP clock external timestamp, channel 1 (`extts`): a GNSS receiver's pulse per second |
 | JP1 pin 6, output | PTP clock periodic output, channel 1 (`perout`) |
 | JP1 pin 8 TX, pin 10 RX | UART0, `/dev/ttyS1` |
@@ -102,16 +102,16 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `tcl/sys_pll.tcl` | Sets the system PLL's reference to the 50 MHz the board gives it (Altera's port of the design left it at 100 MHz, so the "100 MHz" system clock ran at 50 MHz) |
 | `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and a port on system RAM (the SoC's FPGA-to-SDRAM bridge) for the video block |
 | `tcl/hdmi_f2s.tcl` | Puts Altera's adapter in front of that memory port; without its marker the SoC refuses the reads |
-| `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The registers of eth0's PTP clock controller (behind the lightweight bridge at 0x20010100), and its PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
+| `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The registers of EMAC0's PTP clock controller (behind the lightweight bridge at 0x20010100), and its PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
 | `tcl/no_niosv_fabric.tcl`, `tcl/no_niosv_base.tcl` | Take out two parts of Altera's example that nothing here uses: its Nios V processor, which tests the bridges, and a 256 KB memory on the full HPS-to-FPGA bridge. Between them they took 261 of the device's 358 M20K memory blocks: the base now uses 40, all the video block's. The bridges stay, as the SoC settings have them: the full HPS-to-FPGA bridge with nothing on it, and the FPGA-to-HPS bridge, which Quartus will not have unconnected, tied off in the top level with nothing ever asked. |
 | `top-level.patch` | The changes to the four files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints, and the makefile fragment that built the Nios V's firmware |
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
 | `src/hdmi_scanout.sv` | The video block: generates the 1080p60 video timing and reads the frame buffer from system RAM. Its header comment describes it. |
-| `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives eth0 its output. Its header comment describes it and its registers. |
+| `src/ptp_refclk.sv` | EMAC0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives the EMACs' PTP reference clock its output. Its header comment describes it and its registers. |
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
 | `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | The PLL's 10 MHz reference clock, read before the PLL's own constraints so that they make its 400 MHz clock from it; the controller's synchronisers |
-| `sim/` | Test benches for the video block and for eth0's PTP clock controller, and their runners |
-| `formal/` | Formal checks of eth0's PTP clock controller and of the video block (not copied into the design) |
+| `sim/` | Test benches for the video block and for EMAC0's PTP clock controller, and their runners |
+| `formal/` | Formal checks of EMAC0's PTP clock controller and of the video block (not copied into the design) |
 | `reports/` | Timing analyser scripts: the HDMI pin timing at every corner (`io.tcl`), a datasheet report, and the paths that a false-path exception hides |
 | `overlay/` | The overlay template and its build script |
 | `example/` | A small design built on the base |
@@ -180,7 +180,7 @@ places, and a derived design's files take the place of the base's.
   everything. It must drive three signals, which the base's file ties off:
   `fpga2hps_interrupts[31:0]`, the FPGA-to-SoC interrupt lines (GIC SPI 49 + bit, level);
   and `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input. Before
-  `de25-nano-core-base` 0.6 there was a fourth, `emac_ptp_ref_clk`, eth0's PTP reference
+  `de25-nano-core-base` 0.6 there was a fourth, `emac_ptp_ref_clk`, the EMACs' PTP reference
   clock from the FPGA; the base drives it now (below), and a derived design that still
   drives it fails to build, with two drivers on one net.
 - The SoC's two SPI masters (`spi0` and `spi1` in the kernel's device tree) are routed to
@@ -201,9 +201,9 @@ places, and a derived design's files take the place of the base's.
   (`tcl/sys_pll.tcl` says why), so a derived design built on such a base and timed by this
   clock, a soft UART's clock frequency in its overlay say, is off by a factor of two there.
 
-### eth0's PTP clock from the FPGA
+### EMAC0's PTP clock from the FPGA
 
-An advanced feature, off by default: without it eth0 uses its own PTP clock and the base core
+An advanced feature, off by default: without it EMAC0 uses its own PTP clock and the base core
 does nothing here. [how-it-works.md](../how-it-works.md) has the user's view.
 
 The SoC settings offer the MACs a PTP reference clock from the FPGA (`FPGA_EMAC_PTP_clk_en`,
@@ -217,12 +217,12 @@ register. The rate: the SoC settings record the MACs' internal PTP clock as 400 
 (`Periph_emac_ptp_freq_override`) and the kernel takes the rate of `ptp_ref` from the clock
 manager, so the clock from the FPGA must be 400 MHz too.
 
-Two things turn it on, and `de25-fpga set eth0-clock` keeps them together:
+Two things turn it on, and `de25-fpga set emac0-clock` keeps them together:
 
-- an overlay in `/boot/dtbo`, `eth0-fpga-clock.dtbo` (from `de25-nano-fpga-tools`), which puts
+- an overlay in `/boot/dtbo`, `emac0-fpga-clock.dtbo` (from `de25-nano-fpga-tools`), which puts
   `altr,f2h_ptp_ref_clk` on `&gmac0`. The boot menu applies it with the core's overlay, so
   Linux is told to use the FPGA's clock only when a core is loaded;
-- `/boot/firmware/eth0-clock.txt`, `eth0_clock=board` or `eth0_clock=jp1-3` (a pin), which
+- `/boot/firmware/emac0-clock.txt`, `emac0_clock=board` or `emac0_clock=jp1-3` (a pin), which
   U-Boot's boot script reads to tell the core what to make the clock from.
 
 The base core drives that input itself (`emac_ptp_ref_clk` in the top level) from
@@ -232,7 +232,7 @@ The base core drives that input itself (`emac_ptp_ref_clk` in the top level) fro
   PLL in reset; no MAC counts it unless `ptp_clk_sel` is set. The PLL's reference mux is on the
   board clock from configuration on, so the PLL has a running reference while it waits: on
   derby, a PLL whose reference was a constant until U-Boot asked never locked.
-- The boot script, when `eth0-clock.txt` is there, writes SEL once after loading the core: a
+- The boot script, when `emac0-clock.txt` is there, writes SEL once after loading the core: a
   pin, or 5 for the board clock (the system clock divided by 10). For a pin, the controller
   first counts its edges over two 10 ms gates (each must be within 0.25% of 10 MHz). Then,
   with the PLL held in reset, it sets the PLL's reference mux, releases the reset and waits
@@ -243,8 +243,8 @@ The base core drives that input itself (`emac_ptp_ref_clk` in the top level) fro
   ignored. So whenever Linux has been told to use the FPGA's clock, it is a 400 MHz clock.
 - The script waits for the outcome (1 ms for the board clock, 21 ms for a good pin, at most
   62 ms; it gives up after 200 ms), says on the console what came of it, and keeps it in
-  `/boot/firmware/eth0-clock-result.txt`, rewritten only when it changes, where
-  `de25-fpga status` reads it. Without `eth0-clock.txt` it writes nothing to the core and
+  `/boot/firmware/emac0-clock-result.txt`, rewritten only when it changes, where
+  `de25-fpga status` reads it. Without `emac0-clock.txt` it writes nothing to the core and
   removes that file.
 
 The PLL is placed by an assignment at IOPLL_X121_Y31_N846, as are the base's two others at the
@@ -291,7 +291,7 @@ Linux is being told about a clock that is not there.
 
 A derived design reads the four inputs if it wants them, and does not drive
 `emac_ptp_ref_clk` or set `altr,f2h_ptp_ref_clk` in its overlay: the base and
-`de25-fpga set eth0-clock` do that.
+`de25-fpga set emac0-clock` do that.
 
 What a derived design must not do: change the SoC settings (`apply.sh` fails if it does),
 use a pin the base uses, or edit a file of the base's. If it needs something the hooks do
@@ -397,7 +397,7 @@ Check the result:
   `FPGA reconfiguration OK!`; Linux has `/dev/ttyS1`, a `simple-framebuffer` line in `dmesg`,
   and the fan slows from its loud power-on speed.
 
-### eth0's PTP clock controller: simulation and formal checks
+### EMAC0's PTP clock controller: simulation and formal checks
 
 ```
 fpga/sim/run-ptp-refclk.sh
@@ -436,7 +436,7 @@ fpga/formal/run.sh          # seconds
 fpga/formal/run.sh all      # also the long ones, side by side
 ```
 
-The same tools as for eth0's clock controller. What the video block does when the memory is
+The same tools as for EMAC0's clock controller. What the video block does when the memory is
 late (a word not there in time is shown black and thrown away when it arrives, and the
 picture goes on at the right place) is checked with a small raster and a small FIFO:
 

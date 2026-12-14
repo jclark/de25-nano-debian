@@ -19,7 +19,7 @@ at `IOPLL_X106_Y53`, fed from `CLOCK1_50` (pin `V16`, bank 6C's `PLLREFCLK2`).
   the fabric. That works at the die's edge PLL sites (see "PLL sites" below), but adds routing
   jitter to what is the best reference.
 - With the system PLL moved, `IOPLL_X106_Y53` is free, and a setting that names JP1 pin 1 (such
-  as `eth0-clock jp1-1`) could use that PLL on the pin's dedicated path: the reference reaches
+  as `emac0-clock jp1-1`) could use that PLL on the pin's dedicated path: the reference reaches
   the PLL directly, without the fabric, and is running from the start of configuration, as
   Altera's calibration wants (Clocking and PLL User Guide 813671, 2.2.13).
 - The reference is chosen by a setting at boot, to match what is connected; nothing needs to
@@ -39,7 +39,7 @@ at `IOPLL_X106_Y53`, fed from `CLOCK1_50` (pin `V16`, bank 6C's `PLLREFCLK2`).
      0.3's (df9589f2...), or every board would need its flash written. A reference pin of a PLL
      in the fabric should not touch them, but the compile is what shows it.
 2. The new system clock checked on a board (its rate, as for the 100 MHz fix in af89252).
-3. Then the eth0 clock design using the freed PLL for JP1 pin 1: one PLL with one fixed
+3. Then the EMAC0 clock design using the freed PLL for JP1 pin 1: one PLL with one fixed
    reference on its dedicated path, alongside the fabric-fed PLL for the other references.
    JP2's pins have the same choice already: their block's PLL (`IOPLL_X106_Y2`) is free today.
 
@@ -50,4 +50,4 @@ A PLL fed from the fabric works only in an HVIO block on the die's left or right
 periphery beside the PLL. For a PLL in a middle block (`IOPLL_X106_Y2`, `IOPLL_X106_Y53`),
 Quartus 26.3 routes the reference along another block's I/O wiring, gives no warning, and the
 PLL never locks. A middle block's PLL should be fed from a dedicated clock pin of its own block.
-So the base pins its PLLs to tested sites (eth0's at `IOPLL_X121_Y31`).
+So the base pins its PLLs to tested sites (EMAC0's clock PLL at `IOPLL_X121_Y31`).
