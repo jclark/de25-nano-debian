@@ -566,13 +566,12 @@
 +set_global_assignment -name SDC_FILE ptp_refclk.sdc
 --- a/baseline_a55.sdc
 +++ b/baseline_a55.sdc
-@@ -25,4 +25,19 @@
+@@ -25,4 +25,18 @@
  
  # Use -no_synchronizer for the following intra-clock false paths
  set_false_path -no_synchronizer -from [get_registers {*|u_clks_and_rsts|clks_and_rsts|fpga_reset_n_sync|dreg[1]}] -to [get_registers {*|altera_reset_synchronizer_int_chain[1]}]
 -set_false_path -no_synchronizer -from [get_registers {*|u_fabric_subsys|rst_controller|r_sync_rst}] -to [get_registers {*|altera_reset_synchronizer_int_chain[1]}]
 \ No newline at end of file
-+set_false_path -no_synchronizer -from [get_registers {*|u_fabric_subsys|rst_controller|r_sync_rst}] -to [get_registers {*|altera_reset_synchronizer_int_chain[1]}]
 +# HDMI scan-out (src/hdmi_scanout.sv): the pixel clock comes from its own PLL and is unrelated to
 +# the system clock. The crossings are a gray-coded FIFO and two-stage synchronisers; the FIFO
 +# word is stable when the pixel side reads it. (By register name: the pixel clock is not yet
