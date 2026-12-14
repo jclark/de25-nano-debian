@@ -1,6 +1,6 @@
 // HDLCD registers on the lightweight bridge, in the reader's 100 MHz domain.
-// The first core uses fixed 1080p60 timing and packed 32-bit pixels. Keep the
-// other mode settings for readback. FB_BASE takes effect at the next vblank.
+// The driver writes timing while stopped and writes FB_BASE last on each
+// plane update. Publish complete sets, even when a flip straddles vblank.
 module hdlcd_regs (
     input  logic clk, reset_n,
     input  logic [9:0] address,           // byte address
@@ -12,7 +12,9 @@ module hdlcd_regs (
     input  logic [3:0] events,            // underrun, vblank, bus error, DMA end
     output logic irq,
     output logic enable,
-    output logic [31:0] fb_base
+    output logic [31:0] fb_base, line_length, line_count, line_pitch,
+    output logic [63:0] horizontal, vertical,
+    output logic [1:0] polarity
 );
     localparam logic [9:0] VERSION = 'h000, RAW = 'h010, CLEAR = 'h014,
         MASK = 'h018, STATUS = 'h01c, BASE = 'h100, COMMAND = 'h230;
@@ -31,6 +33,16 @@ module hdlcd_regs (
     wire [3:0] clear = low && addr == CLEAR ? writedata[3:0] : '0;
     wire [31:0] lanes = {{8{byteenable[3]}}, {8{byteenable[2]}},
                          {8{byteenable[1]}}, {8{byteenable[0]}}};
+    // Each field is programmed as length minus one. A zero porch is
+    // written as -1. DRM's mode coordinates are 16-bit exclusive ends.
+    function automatic logic [63:0] timing(input logic [15:0] sync, back, data_len, front);
+        logic [15:0] active, first, last;
+        active = data_len + 1'b1;
+        first = active + front + 1'b1;
+        last = first + sync + 1'b1;
+        return {last + back + 16'd1, last, first, active};
+    endfunction
+
     assign irq = |(raw & mask);
 
     always_ff @(posedge clk) begin
@@ -39,6 +51,12 @@ module hdlcd_regs (
             raw <= '0;
             enable <= 0;
             fb_base <= '0;
+            line_length <= '0;
+            line_pitch <= '0;
+            line_count <= '0;
+            horizontal <= '0;
+            vertical <= '0;
+            polarity <= '0;
             for (int i = 0; i < N; i++) mode[i] <= '0;
         end else begin
             // New events win over acknowledgement. DRM masks vblank when
@@ -48,9 +66,20 @@ module hdlcd_regs (
                 mask <= writedata[3:0];
                 if (writedata[2] && !mask[2]) raw[2] <= events[2];
             end
-            if (low && addr == COMMAND) enable <= writedata[0];
-            if (write && addr == BASE)
+            if (low && addr == COMMAND) begin
+                enable <= writedata[0];
+                if (!enable && writedata[0]) begin
+                    vertical <= timing(mode[4][15:0], mode[5][15:0], mode[6][15:0], mode[7][15:0]);
+                    horizontal <= timing(mode[8][15:0], mode[9][15:0], mode[10][15:0], mode[11][15:0]);
+                    polarity <= mode[12][1:0];
+                end
+            end
+            if (write && addr == BASE && |byteenable) begin
                 fb_base <= (fb_base & ~lanes) | (writedata & lanes);
+                line_length <= mode[0];
+                line_count <= mode[1];
+                line_pitch <= mode[2];
+            end
             for (int i = 0; i < N; i++)
                 if (write && addr == offset(i))
                     mode[i] <= (mode[i] & ~lanes) | (writedata & lanes);

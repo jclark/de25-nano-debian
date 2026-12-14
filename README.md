@@ -56,9 +56,10 @@ The sources and their exact versions are in [build.md](build.md) and the pages i
 
 ## Known limits
 
-- The HDLCD core currently scans out only 1920x1080 at 60 Hz with tightly packed
-  XRGB8888 pixels. The kernel can offer other modes and formats. Use 1080p60 for now.
-  See [the display plan](plan/hdlcd.md) for the remaining work.
+- HDMI supports progressive timings at a fixed 148.5 MHz, including 1080p50 and
+  1080p60. A monitor offering only modes with other clocks, such as 720p60,
+  has no usable mode. Use XRGB8888 even if DRM offers other pixel formats.
+  See [the display plan](plan/hdlcd.md).
 - The board stores no Ethernet address. The first boot of a card makes one up and keeps it, so
   the address belongs to the card, not the board.
 - U-Boot is Terasic's and TF-A is Altera's, and neither is mainline. The SPL in a board's

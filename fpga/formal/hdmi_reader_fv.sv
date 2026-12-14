@@ -1,76 +1,101 @@
-// Production geometry and FIFO. Cut the pixel side at its two synchronisers
-// so the reader sees arbitrary flushes and space. Even spurious responses
-// must not make it address another part of the chip.
+// Cut the pixel side at its synchronisers. Even arbitrary flushes, FIFO
+// space and spurious replies must never cause an out-of-pool request.
+// Check both full 1080p and two rows with arbitrary width and stride.
 module hdmi_reader_fv (
     input logic clk, reset_n, waitrequest, valid, locked, enable,
+`ifdef STRIDE
+    input logic [12:0] width_px,
+    input logic [31:0] pitch,
+`endif
     input logic [31:0] fb_base
 );
+`ifdef STRIDE
+    localparam int HEIGHT = 2;
+`else
+    localparam int HEIGHT = 1080;
+    wire [12:0] width_px = 1920;
+    wire [31:0] pitch = 4 * width_px;
+`endif
     wire [26:0] address;
     wire [4:0] burst;
     wire read;
-    /* verilator lint_off PINCONNECTEMPTY */
     wire [3:0] events;
     hdmi_scanout dut (
         .enable(enable), .fb_base(fb_base), .events(events),
+        .line_length(pitch), .line_pitch(pitch), .line_count(HEIGHT-1),
+        .horizontal(64'(width_px)), .vertical(64'(HEIGHT)), .polarity(2'b11),
         .mem_clk(clk), .mem_reset_n(reset_n), .mem_address(address),
         .mem_burstcount(burst), .mem_read(read), .mem_readdata('0),
         .mem_readdatavalid(valid), .mem_waitrequest(waitrequest),
         .pix_clk(clk), .pix_pll_locked(locked),
         .vid_d(), .vid_de(), .vid_hs(), .vid_vs(), .dbg_bad()
     );
-    /* verilator lint_on PINCONNECTEMPTY */
 
-    // Independently translate the CPU address by subtracting the window base.
-    // Scanout.lean proves the translation and bounds for any valid frame.
-    wire [31:0] START = (dut.FB_BASE - (1 << 30)) / 32;
-    wire [31:0] LIMIT = START + dut.FB_SIZE / 32;
+    // Calculate the reference row from the frame origin, independently
+    // of the reader's incremental address and word counts.
     logic [31:0] base;
-    logic allowed;
-    wire [31:0] WORDS = dut.H_ACTIVE * dut.V_ACTIVE / 8;
-    wire [31:0] STEP = dut.BURST;
+    wire [31:0] bytes = 4 * width_px;
+    wire [32:0] limit = 33'(dut.FB_BASE) + dut.FB_SIZE;
+    wire [33:0] frame_end = 34'(base) + (HEIGHT-1)*pitch + bytes;
+    wire allowed = width_px != 0 && width_px <= 4096 && pitch >= bytes &&
+                   base >= dut.FB_BASE && frame_end <= limit;
+    wire [31:0] rows = 32'(dut.rows_left);
+    wire [31:0] row_addr = base + (HEIGHT-rows)*pitch;
+    wire [31:0] first = (row_addr - (1 << 30)) / 32;
+    wire [31:0] stop = (row_addr - (1 << 30) + bytes + 31) / 32;
     wire [31:0] next_word = 32'(dut.next_addr);
     wire [31:0] left = 32'(dut.words_left);
     logic past = 0, interrupted = 0;
 
     always_ff @(posedge clk) begin
-        if (events[2]) begin
-            base <= (fb_base - (1 << 30)) / 32;
-            allowed <= fb_base % 32 == 0 && fb_base >= dut.FB_BASE &&
-                       fb_base <= dut.FB_BASE + dut.FB_SIZE - WORDS * 32;
-        end
         past <= 1;
         if (!past) assume (!reset_n);
+`ifdef STRIDE
+        if (past) assume ($stable(width_px) && $stable(pitch));
+`endif
+        if (events[2]) base <= fb_base;
         if (past) begin
-            if (!$past(reset_n)) begin
-                P_reset: assert (!read && !dut.armed && !dut.flush_ack);
-            end
+            if (!$past(reset_n)) P_reset: assert (!read && !dut.armed && !dut.flush_ack);
             if (!reset_n && read) interrupted <= 1;
             if ($past(reset_n && read && waitrequest))
-                P_hold: assert (read && address == $past(address));
+                P_hold: assert (read && address == $past(address) && burst == $past(burst));
 
-            if (events[2]) begin
-                P_drain: assert (!read && dut.outstanding == 0 && enable && reset_n);
-                C_invalid: cover (events[1]);
-                C_flip: cover (!events[1] && fb_base > dut.FB_BASE);
+            if (events[2]) P_drain: assert (!read && dut.outstanding == 0 && enable && reset_n);
+            if (events[1]) P_reject: assert (!allowed);
+            if (dut.flush_ack || dut.armed) begin
+                A_count: assert (rows <= HEIGHT && (allowed || rows == 0));
+                A_pitch: assert (dut.pitch == pitch);
+                if (rows != 0) begin
+                    A_row: assert (dut.row_addr == row_addr);
+                    A_range: assert (first <= next_word && left > 0 && next_word + left == stop);
+                end
+                if (dut.flush_ack) begin
+                    A_first: assert (!read && rows == (allowed ? HEIGHT : 0));
+                    if (allowed) A_start: assert (next_word == first);
+                end
             end
-            if ((dut.flush_ack || dut.armed) && !allowed)
-                A_invalid: assert (left == 0 && !read);
-            if ((dut.flush_ack || dut.armed || read) && allowed) begin
-                A_pool: assert (base >= START && base <= LIMIT - WORDS);
-                A_count: assert (left <= WORDS && left % STEP == 0);
-                A_end: assert (next_word + left == base + WORDS);
-            end
-            if (dut.flush_ack && allowed) A_first: assert (next_word == base && !read);
             if (read) begin
-                A_allowed: assert (allowed);
-                P_burst: assert (32'(burst) == STEP && (32'(address) - base) % STEP == 0);
-                P_frame: assert (32'(address) >= base && 32'(address) + STEP <= base + WORDS);
-                P_chip: assert (32'(address) + STEP <= (1 << 25));
-                P_next: assert (next_word == 32'(address) + STEP);
+                P_allowed: assert (allowed);
+                P_burst: assert (burst > 0 && burst <= dut.BURST &&
+                                 32'(address) % dut.BURST + burst <= dut.BURST);
+                P_pool: assert (32'(address) >= (dut.FB_BASE - (1 << 30))/32 &&
+                                32'(address) + burst <= (limit - (1 << 30))/32);
+                if (!$past(read)) begin
+                    P_issued: assert ($past(rows) != 0 && address == $past(next_word) &&
+                                      32'(address) + burst <= $past(stop));
+                    if (32'(address) + burst == $past(stop)) begin
+                        P_row: assert (rows + 1 == $past(rows) && (rows == 0 || next_word == first));
+                    end else P_next: assert (rows == $past(rows) && next_word == 32'(address) + burst);
+                end
             end
-            C_first: cover (reset_n && read && !waitrequest && 32'(address) == base);
-            C_second: cover (reset_n && read && waitrequest && 32'(address) == base + STEP);
-            C_again: cover (interrupted && reset_n && read && !waitrequest && 32'(address) == base);
+            C_invalid: cover (events[1]);
+            C_flip: cover (read && base > dut.FB_BASE && base[4:0] != 0);
+            C_first: cover (reset_n && read && !waitrequest && address == 0);
+            C_second: cover (reset_n && read && waitrequest && address == dut.BURST);
+            C_again: cover (interrupted && reset_n && read && !waitrequest && address == 0);
+`ifdef STRIDE
+            C_row: cover (read && rows == 0 && pitch[4:0] != 0 && burst < dut.BURST);
+`endif
         end
     end
 endmodule

@@ -40,19 +40,14 @@ case $base_sv in
     "32'h"*) base_hex=$(echo "${base_sv#32\'h}" | tr -d _ | tr A-F a-f) ;;
     *) fail "FB_BASE in $sv is '$base_sv', expected the form 32'hXXXX_XXXX" ;;
 esac
-width=$(sv_value H_ACTIVE)
-height=$(sv_value V_ACTIVE)
-case $width$height in *[!0-9]*) fail "H_ACTIVE or V_ACTIVE is not a plain number" ;; esac
-
 # The top level must use the module's default address, or this file is wrong. The top level's
 # instance of the module is in top-level.patch.
 if grep -q 'hdmi_scanout[[:space:]]*#' "$top/top-level.patch"; then
     fail "the top level overrides hdmi_scanout's parameters; teach this script to read them"
 fi
 
-bytes_per_pixel=4                               # x8r8g8b8, fixed in hdmi_scanout.sv
-stride=$((width * bytes_per_pixel))
-frame=$((stride * height))
+# Timing is programmable. Keep room for two 1080p XRGB8888 buffers.
+frame=$((1920 * 1080 * 4))
 size=$(sv_value FB_SIZE)
 case $size in *[!0-9]*) fail "FB_SIZE is not a plain number" ;; esac
 # The coherent pool allocates each buffer in a power-of-two number of pages.
@@ -84,4 +79,4 @@ mkdir -p "$(dirname "$out")"
 # The two checks switched off cannot work in an overlay: dtc does not see the
 # cell sizes of the nodes the fragments are applied to.
 dtc -@ -W no-ranges_format -W no-avoid_default_addr_size -I dts -O dtb -o "$out" "$tmp"
-echo "$out: core $name on boot $boot; HDLCD ${width}x${height} at 0x$base_hex, $size bytes in LPDDR4B"
+echo "$out: core $name on boot $boot; HDLCD pool at 0x$base_hex, $size bytes in LPDDR4B"

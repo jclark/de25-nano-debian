@@ -32,9 +32,10 @@ covered() {   # covered DESIGN TASK HARNESS
 
 for task in prove bmc cover; do one ptp_refclk $task; done
 covered ptp_refclk cover
-for task in reader memcover prove pixcover; do one hdmi_scanout $task; done
+for task in reader memcover stride stridecover prove pixcover; do one hdmi_scanout $task; done
 covered hdmi_scanout pixcover
 covered hdmi_scanout memcover
+covered hdmi_scanout stridecover
 
 if [ "${1:-}" = all ]; then
     pids=

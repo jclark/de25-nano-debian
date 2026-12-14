@@ -2,6 +2,7 @@
 #   hdmi_reader_fv.sv       the production reader with arbitrary FIFO feedback
 #     reader:    burst bounds, address sequence, reset and waitrequest (k-induction)
 #     memcover:  first read, a stall, and a restart after reset
+#     stride, stridecover: arbitrary width and pitch over two rows
 # The other two use a small raster and FIFO.
 #   hdmi_scanout_pix_fv.sv  the pixel side alone, cut off from the memory side, one clock
 #     prove:     its properties, unbounded (k-induction)
@@ -19,8 +20,10 @@
 [tasks]
 prove pix
 pixcover pix
-reader mem
-memcover mem
+reader mem full
+memcover mem full
+stride mem short
+stridecover mem short
 bmc two plain
 relock two
 good two
@@ -33,6 +36,10 @@ prove: mode prove
 prove: depth 6
 pixcover: mode cover
 pixcover: depth 150
+stride: mode prove
+stride: depth 6
+stridecover: mode cover
+stridecover: depth 32
 reader: mode prove
 reader: depth 6
 memcover: mode cover
@@ -56,7 +63,8 @@ smtbmc bitwuzla
 
 [script]
 plugin -i slang
-mem: read_slang --top hdmi_reader_fv hdmi_reader_fv.sv hdmi_scanout.sv
+short: read_slang -D STRIDE --top hdmi_reader_fv hdmi_reader_fv.sv hdmi_scanout.sv
+full: read_slang --top hdmi_reader_fv hdmi_reader_fv.sv hdmi_scanout.sv
 mem: prep -flatten -top hdmi_reader_fv
 mem: cutpoint w:dut.flush_m1 w:dut.rgray_m1
 mem: async2sync

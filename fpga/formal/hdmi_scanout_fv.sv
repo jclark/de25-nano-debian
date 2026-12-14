@@ -41,7 +41,6 @@ module hdmi_scanout_fv (
     localparam int HA = 8,  HT = 9,  VT = 6, BURST = 1;
 `endif
     localparam int HFP = 0, HS = 1, VA = 2, VFP = 1, VS = 1, AW = 2;
-    localparam int FON = 3, FLAST = 5;
     localparam int FW = HA / 8 * VA;
 
 `ifdef SAME
@@ -81,9 +80,11 @@ module hdmi_scanout_fv (
     wire [23:0]  vid_d;
     wire         vid_de, vid_hs, vid_vs;
     /* verilator lint_off PINCONNECTEMPTY */
-    hdmi_scanout #(.AW(AW), .H_ACTIVE(HA), .H_FP(HFP), .H_SYNC(HS), .H_TOTAL(HT),
-                   .V_ACTIVE(VA), .V_FP(VFP), .V_SYNC(VS), .V_TOTAL(VT),
-                   .FLUSH_ON(FON), .FLUSH_LAST(FLAST), .BURST(BURST)) dut (
+    hdmi_scanout #(.AW(AW), .BURST(BURST)) dut (
+        .line_length(4*HA), .line_pitch(4*HA), .line_count(VA-1),
+        .horizontal({16'(HT), 16'(HA+HFP+HS), 16'(HA+HFP), 16'(HA)}),
+        .vertical({16'(VT), 16'(VA+VFP+VS), 16'(VA+VFP), 16'(VA)}),
+        .polarity(2'b11),
         .enable(1'b1), .fb_base(1 << 30), .events(),
         .mem_clk(mem_clk), .mem_reset_n(mem_reset_n), .mem_address(mem_address),
         .mem_burstcount(mem_burstcount), .mem_read(mem_read),
@@ -146,8 +147,8 @@ module hdmi_scanout_fv (
 `endif
 
     // ---------------------------------------------------------------- the pixels
-    wire [11:0] hcnt = dut.hcnt;
-    wire [10:0] vcnt = dut.vcnt;
+    wire [15:0] hcnt = dut.hcnt;
+    wire [15:0] vcnt = dut.vcnt;
     wire        active = (32'(hcnt) < HA) && (32'(vcnt) < VA);
     logic [23:0] want = '0;             // the number of the pixel now on the outputs
     logic        seen = 1'b0;           // the pixel side has been reset: its outputs mean something
@@ -176,12 +177,12 @@ module hdmi_scanout_fv (
         if (vid_de) E1_pix:   assert (vid_d == 24'h0 || vid_d == want);
         else        E1_blank: assert (vid_d == 24'h0);
 `endif
-        C_frame:  cover (clean && !dut.bad && 32'(vcnt) == VA && hcnt == 12'd0);
+        C_frame:  cover (clean && !dut.bad && 32'(vcnt) == VA && hcnt == 16'd0);
         C_resume: cover (miss && vid_de && !bad_q && vid_d != 24'h0);
         C_drop:   cover (dut.drop);
-        C_late2:  cover (dut.late == 19'd2);
+        C_late2:  cover (dut.late == 22'd2);
 `ifdef SAME
-        C_after:  cover (missed_once && clean && !dut.bad && 32'(vcnt) == VA && hcnt == 12'd0);
+        C_after:  cover (missed_once && clean && !dut.bad && 32'(vcnt) == VA && hcnt == 16'd0);
 `endif
     end
 endmodule

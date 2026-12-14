@@ -4,8 +4,8 @@ Stage one combines steps 1 and 2 in one core. Linux and the 1080p60 reader share
 LPDDR4B through the full bridge and the memory controller. The board tests are described
 in [the FPGA notes](../fpga/README.md#the-video-block-when-the-memory-is-busy).
 The first HDLCD implementation covers steps 3 and 4. The fixed 1080p60 core passed
-its [board test](#fixed-1080p60-board-test). Next come programmable timings at
-148.5 MHz and finally programmable pixel clocks.
+its [board test](#fixed-1080p60-board-test). Base 0.10 implements step 5,
+programmable timings at 148.5 MHz. Programmable pixel clocks come last.
 
 The alternative to both is to keep the frame buffer in the SoC's memory, for which
 [rgb888.md](rgb888.md) is the one improvement on offer. This plan does not build on RGB888.
@@ -149,10 +149,11 @@ the requested rate by more than 0.1% (`hdlcd_crtc.c`). DRM applies this check bo
 when filtering the monitor's modes and when a program requests a mode explicitly.
 
 Several timings share 148.5 MHz, including 1080p60, 1080p50 and 720p120.
-All pass the clock check. The step 4 hardware always generates 1080p60, so
-selecting 1080p50 still gives 60 Hz. A different resolution can also give the
-wrong picture. If none of the monitor's modes pass validation, DRM has no mode
-to select automatically.
+All pass the clock check. The step 4 hardware always generated 1080p60.
+Step 5 uses the timing registers for the requested progressive mode. If none
+of the monitor's modes pass validation, DRM has no mode to select automatically.
+At the driver's tolerance the accepted requests are 148352 through 148648 kHz.
+The actual pixel rate remains 148500 kHz.
 
 Modes such as 720p60 need other clocks. One possibility is to generate several
 outputs from one PLL and select between them using a glitch-free clock mux and
@@ -217,6 +218,27 @@ With `soak 90 --load`, three processes copied memory while another rewrote the
 frame buffer four times a second. All 453 captured frames matched. The HDLCD
 driver counted 14,060 completed frame reads across the tests, with zero
 underruns and zero bus errors.
+
+## Programmable timing simulation
+
+`fpga/sim/run-modes.sh` switched between all six timings in step 5 plus three
+custom timings in one simulation. The custom cases included a 133-pixel
+row starting 31 bytes into a word, a zero horizontal front porch and a
+4096-pixel row. Across the nine modes all four sync polarity combinations
+passed. With seeds 37 and 842 the test compared two and three complete frames
+per mode respectively. Every pixel, sync edge and burst matched, including
+after a flip to a different pitch. The 1280×960 mode has a one-line vertical
+front porch. The test follows the full blanking interval and counts vblanks
+independently of the sync edges.
+
+The clean Quartus 26.3 builds met timing with the same HPS settings.
+Worst HDMI output slack across the four operating conditions was positive
+on both designs.
+
+| Design | ALMs | RAM blocks | DSP blocks | Setup | Hold |
+|---|---:|---:|---:|---:|---:|
+| Base | 6,230 | 64 | 1 | 0.268 ns | 0.007 ns |
+| Example | 6,247 | 64 | 1 | 0.243 ns | 0.006 ns |
 
 ## What else it touches
 

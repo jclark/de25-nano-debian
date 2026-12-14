@@ -107,7 +107,7 @@
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +197,75 @@
+@@ -157,6 +197,78 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -180,10 +180,13 @@
 +    wire [3:0]  hdlcd_csr_byteenable, hdlcd_events;
 +    wire        hdlcd_csr_read, hdlcd_csr_write, hdlcd_csr_readdatavalid;
 +    wire        hdlcd_enable, hdlcd_irq;
++    wire [31:0] hdlcd_length, hdlcd_count, hdlcd_pitch;
++    wire [63:0] hdlcd_horizontal, hdlcd_vertical;
++    wire [1:0]  hdlcd_polarity;
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -172,6 +281,20 @@
+@@ -172,6 +284,20 @@
          // HPS reset to the fabric
          .h2f_warm_reset_handshake_reset_req   (h2f_warm_reset_handshake_reset_req),
          .h2f_warm_reset_handshake_reset_ack   (h2f_warm_reset_handshake_reset_ack),
@@ -204,7 +207,7 @@
          // HPS EMIF interface
          .emif_hps_emif_mem_0_mem_cs           (emif_hps_emif_mem_0_mem_cs),
          .emif_hps_emif_mem_0_mem_ca           (emif_hps_emif_mem_0_mem_ca),
-@@ -228,16 +351,314 @@
+@@ -228,16 +354,318 @@
          .hps_io_gpio41                        (hps_gpio1_io19),
          //
          // Interrupts
@@ -437,12 +440,16 @@
 +        .read(hdlcd_csr_read), .write(hdlcd_csr_write),
 +        .writedata(hdlcd_csr_writedata), .readdata(hdlcd_csr_readdata),
 +        .readdatavalid(hdlcd_csr_readdatavalid),
++        .line_length(hdlcd_length), .line_count(hdlcd_count), .line_pitch(hdlcd_pitch),
++        .horizontal(hdlcd_horizontal), .vertical(hdlcd_vertical), .polarity(hdlcd_polarity),
 +        .events(hdlcd_events), .enable(hdlcd_enable), .fb_base(hdlcd_base), .irq(hdlcd_irq)
 +    );
 +
 +    hdmi_scanout u_hdmi_scanout (
 +        .enable            (hdlcd_enable),
 +        .fb_base           (hdlcd_base),
++        .line_length(hdlcd_length), .line_count(hdlcd_count), .line_pitch(hdlcd_pitch),
++        .horizontal(hdlcd_horizontal), .vertical(hdlcd_vertical), .polarity(hdlcd_polarity),
 +        .events            (hdlcd_events),
 +        .mem_clk           (sys_clk_100),
 +        .mem_reset_n       (video_reset_n),
@@ -781,7 +788,7 @@
 +set_instance_assignment -name IO_STANDARD "1.1-V" -to ddrb_oct_0_oct_rzqin
 --- a/baseline_a55.sdc
 +++ b/baseline_a55.sdc
-@@ -25,4 +25,20 @@
+@@ -25,4 +25,23 @@
  
  # Use -no_synchronizer for the following intra-clock false paths
  set_false_path -no_synchronizer -from [get_registers {*|u_clks_and_rsts|clks_and_rsts|fpga_reset_n_sync|dreg[1]}] -to [get_registers {*|altera_reset_synchronizer_int_chain[1]}]
@@ -798,6 +805,9 @@
 +set_false_path -to [get_registers {*u_hdmi_scanout|miss_m1}]
 +set_false_path -to [get_registers {*u_hdmi_scanout|pix_rst_sr[*]}]
 +set_false_path -to [get_registers {*u_hdmi_scanout|ack_p1}]
++# COMMAND holds timing stable through the pixel reset synchroniser and
++# until stop. Only the first stage samples the asynchronous bus.
++set_false_path -to [get_registers {*u_hdmi_scanout|timing_p1[*]}]
 +# The FIFO word is written on the memory clock and read by the pixel side when it is stable. Cut
 +# that crossing by its launch clock. (Cutting it by the name fifo_mem also cut the path from the
 +# RAM's read-address registers, which are on the pixel clock and must be timed: review, 2026-11-13.)

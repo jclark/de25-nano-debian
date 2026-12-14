@@ -1,5 +1,5 @@
 // Formal harness for the pixel side of src/hdmi_scanout.sv (hdmi_scanout.sby, task prove).
-// One formal clock. A small raster: 16x2 pixels in 18x6, so 2 words a line and 4 a frame.
+// One formal clock. A small raster: 13x2 pixels in 18x6, so 2 words a line and 4 a frame.
 //
 // Environment: the pixel side is cut off from the memory side: the write pointer and the
 // answer to the flush that it sees (wgray_p1, ack_p1) are free at every clock, so the FIFO
@@ -27,16 +27,18 @@ module hdmi_scanout_pix_fv (
     input logic         mem_readdatavalid,
     input logic         mem_waitrequest
 );
-    localparam int HA = 16, HFP = 1, HS = 1, HT = 18, VA = 2, VFP = 1, VS = 1, VT = 6;
-    localparam int FON = 3, FLAST = 5, BURST = 2, AW = 2;
-    localparam int WPL = HA / 8, FW = WPL * VA;
+    localparam int HA = 13, HFP = 1, HS = 1, HT = 18, VA = 2, VFP = 1, VS = 1, VT = 6;
+    localparam int BURST = 2, AW = 2;
+    localparam int WPL = (HA + 7) / 8, FW = WPL * VA;
 
     wire [23:0] vid_d;
     wire        vid_de, vid_hs, vid_vs;
     /* verilator lint_off PINCONNECTEMPTY */
-    hdmi_scanout #(.AW(AW), .H_ACTIVE(HA), .H_FP(HFP), .H_SYNC(HS), .H_TOTAL(HT),
-                   .V_ACTIVE(VA), .V_FP(VFP), .V_SYNC(VS), .V_TOTAL(VT),
-                   .FLUSH_ON(FON), .FLUSH_LAST(FLAST), .BURST(BURST)) dut (
+    hdmi_scanout #(.AW(AW), .BURST(BURST)) dut (
+        .line_length(4*HA), .line_pitch(4*HA), .line_count(VA-1),
+        .horizontal({16'(HT), 16'(HA+HFP+HS), 16'(HA+HFP), 16'(HA)}),
+        .vertical({16'(VT), 16'(VA+VFP+VS), 16'(VA+VFP), 16'(VA)}),
+        .polarity(2'b11),
         .enable(1'b1), .fb_base(1 << 30), .events(),
         .mem_clk(clk), .mem_reset_n(mem_reset_n), .mem_address(), .mem_burstcount(), .mem_read(),
         .mem_readdata(mem_readdata), .mem_readdatavalid(mem_readdatavalid),
@@ -50,10 +52,10 @@ module hdmi_scanout_pix_fv (
     always_ff @(posedge clk) past <= 1'b1;
     always_ff @(posedge clk) if (!past) assume (!pll_locked);
 
-    wire [11:0] hcnt = dut.hcnt;
-    wire [10:0] vcnt = dut.vcnt;
+    wire [15:0] hcnt = dut.hcnt;
+    wire [15:0] vcnt = dut.vcnt;
     wire [2:0]  px   = dut.px;
-    wire [18:0] late = dut.late;
+    wire [21:0] late = dut.late;
     wire rst = dut.pix_rst, bad = dut.bad, show = dut.show, first = dut.first;
     wire drop = dut.drop, fifo_rd = dut.fifo_rd, restart = dut.restart, word_ok = dut.word_ok;
     wire active = (32'(hcnt) < HA) && (32'(vcnt) < VA);
@@ -76,7 +78,7 @@ module hdmi_scanout_pix_fv (
     // the words whose turn has come, from the raster's position alone
     wire [31:0] by_raster =
         (32'(vcnt) < VA) ? 32'(vcnt) * WPL + ((32'(hcnt) < HA) ? (32'(hcnt) + 7) / 8 : WPL)
-      : (32'(vcnt) < FON || (32'(vcnt) == FON && hcnt == 0)) ? FW : 0;
+      : (32'(vcnt) == VA && hcnt == 0) ? FW : 0;
     wire inprog = word_ok && px != 3'd0;                    // a word is being shown
     wire [31:0] this_word = 32'(vcnt) * WPL + 32'(hcnt) / 8;
 
@@ -85,7 +87,6 @@ module hdmi_scanout_pix_fv (
         A_px:    assert (px == (active ? hcnt[2:0] : 3'd0));
         A_none:  assert (dut.none_late == (late == 0));
         A_flush: assert (!dut.flush_pix || bad);
-        A_fon:   assert (!(32'(vcnt) == FON && hcnt != 0) || bad);
         A_stale: assert (!(bad && active && px != 3'd0) || !word_ok);
         if (!bad) begin
             A_slots: assert (32'(g_slots) == by_raster);
@@ -105,6 +106,7 @@ module hdmi_scanout_pix_fv (
                                       : (32'($past(vcnt)) == VT - 1) ? 0 : 32'($past(vcnt)) + 1));
         P1_de:  assert (vid_de == $past(active));
         P1_hs:  assert (vid_hs == (32'($past(hcnt)) >= HA + HFP && 32'($past(hcnt)) < HA + HFP + HS));
+        P1_vs:  assert (vid_vs == ($past(vcnt) + 32'($past(hcnt) >= HA + HFP) == VA + VFP));
         if (!$past(show)) P2_black: assert (vid_d == 24'h0);
     end
 
@@ -112,8 +114,8 @@ module hdmi_scanout_pix_fv (
     // frame's last word shown with none late; two words late at once; a late word thrown away
     always_ff @(posedge clk) if (ok) begin
         C_resume: cover (show && dut.ran_out);
-        C_last:   cover (show && px == 3'd7 && 32'(g_pops) == FW - 1 && !dut.ran_out);
-        C_late2:  cover (late == 19'd2);
+        C_last:   cover (show && hcnt == HA-1 && 32'(g_pops) == FW - 1 && !dut.ran_out);
+        C_late2:  cover (late == 22'd2);
         C_drop:   cover (drop);
     end
 endmodule

@@ -26,7 +26,7 @@ on a card, and one is selected.
 | Debian, near-mainline kernel, serial console, Ethernet with its PTP clock | yes | yes |
 | PPS input and output, UART and I2C on the 40-pin headers | no | yes |
 | Fan control | no: the fan runs at its power-on speed, which is loud | yes |
-| HDMI console, 1920x1080 | no | yes |
+| HDMI console, progressive modes at 148.5 MHz | no | yes |
 | The way back | Put the original card back in | One command writes back the copy of the flash that was saved to the card before the write |
 
 Stage 1 changes nothing on the board, so start there. Stage 2 can follow later with the same

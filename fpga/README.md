@@ -47,7 +47,7 @@ What the base core gives Linux:
 | JP1 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC0, `i2c@10c02a00`) |
 | JP2 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC1, `i2c@10c02b00`) |
 | the board's I2C bus with the fan controller and the HDMI transmitter | I2C bus 0: the fan controller gets its kernel driver (`amc6821`); the ADV7511 driver handles the HDMI transmitter |
-| HDMI socket | 1920x1080, 60 Hz video from LPDDR4B |
+| HDMI socket | Progressive video from LPDDR4B at a 148.5 MHz pixel clock |
 | user LEDs 0 to 2 (they light on a low level) | diagnostics: 0 pixel clock PLL locked, 1 PLL lost lock since load, 2 the video block ran out of data in the last half second. Healthy: LED 0 off, 1 and 2 on. |
 
 The header signals are 3.3 V logic. On both headers pin 11 is 5 V and pin 12 is ground;
@@ -107,7 +107,7 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `top-level.patch` | The changes to the four files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints, and the makefile fragment that built the Nios V's firmware |
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
 | `src/hdlcd_regs.sv` | HDLCD registers and interrupt on the lightweight bridge |
-| `src/hdmi_scanout.sv` | The video block: generates the 1080p60 video timing and reads the frame buffer from LPDDR4B. Its header comment describes it. |
+| `src/hdmi_scanout.sv` | The video block: generates the programmed video timing and reads the frame buffer from LPDDR4B. Its header comment describes it. |
 | `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives eth0 its output. Its header comment describes it and its registers. |
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
 | `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | The PLL's 10 MHz reference clock, read before the PLL's own constraints so that they make its 400 MHz clock from it; the controller's synchronisers |
@@ -316,17 +316,48 @@ Its offsets follow `drivers/gpu/drm/arm/hdlcd_regs.h` in Linux. COMMAND bit 0
 starts and stops the raster. A stop drains outstanding reads, including a request
 held off by the memory controller. The next start begins in vertical blanking.
 
-The reader latches FB_BASE at the end of the previous frame's reads during vertical
-blanking. It raises the vblank interrupt at that point. A base that is not 32-byte
-aligned or would take the frame outside the DMA pool gives a black frame and a bus
-error. The four interrupt bits are DMA end, bus error, vblank and underrun, low bit
-first. New events take precedence over a simultaneous write of one to clear.
-Enabling vblank discards a stale masked edge.
+The rising edge of COMMAND bit 0 takes the eight timing fields and the two sync
+polarities. The raster starts in blanking, with a fixed 148.5 MHz pixel clock.
+The register block converts the lengths less one to 16-bit coordinates. It holds
+them steady until stop so they can cross to the pixel clock during reset. Vertical
+sync changes on the leading edge of horizontal sync. The reader requests the next
+frame at the start of vertical blanking, even with a one-line front porch.
 
-Timing, pitch and pixel format registers read back the values written. For this
-first board test the hardware still uses 1080p60 with packed XRGB8888 pixels.
-Select that mode even if the monitor advertises 1080p50 at the same clock rate.
-The kernel must have the [HDLCD fixes](../kernel/README.md#source).
+The kernel writes the pitch in bytes to both LINE_LENGTH and LINE_PITCH, the
+height less one to LINE_COUNT, then FB_BASE. Writing FB_BASE commits all four
+values together. During vertical blanking the reader drains the old requests,
+takes the committed values and raises vblank. It checks the visible row width
+against the line length and pitch, the line count against the height, and the
+whole picture against the DMA pool before making a request. A bad plane gives
+a black frame and a bus error. The interrupt bits are DMA end, bus error, vblank
+and underrun, low bit first. New events take precedence over a simultaneous
+write of one to clear. Enabling vblank discards a stale masked edge.
+
+Use XRGB8888. The other format and colour registers retain their values for
+readback. Each row starts at the buffer address plus the row number times pitch.
+Only the 32-byte words intersecting the visible row are fetched. The reader
+splits bursts at 16-word boundaries, joins adjacent beats at the row's byte
+offset and discards unused lanes at the right edge. A pitch that changes the
+offset on each row works too. The kernel needs the
+[HDLCD fixes](../kernel/README.md#source).
+
+### Reusing the display controller
+
+`src/hdlcd_regs.sv` and `src/hdmi_scanout.sv` implement the subset of Arm's
+HDLCD interface described above. Both are SystemVerilog with inferred RAM.
+The register port is 32-bit Avalon-MM with byte addresses, byte enables and
+one-cycle read responses. The 256-bit Avalon-MM read port uses word addresses
+and expects in-order replies. Both ports use the same clock. Reset the reader
+and its memory interconnect together so a reset cannot leave old replies in
+flight. The output is 24-bit parallel RGB, data enable and two syncs on a
+separate pixel clock.
+
+The DE25-Nano design supplies the clocks, memory controller, bus bridges,
+interrupt routing, pin timing and transmitter. For another system, check the
+address translation first. The pool parameters set the valid range, but the
+reader uses the low 30 bits of a Linux DMA address as a byte offset in the
+first bridge window. Keep the device tree, clock crossing constraints and
+memory map in step with the integration.
 
 ### The video block when the memory is busy
 
@@ -489,6 +520,7 @@ statement reached. Change the controller only with both passing.
 
 ```
 fpga/sim/run.sh
+fpga/sim/run-modes.sh +seed=37 +frames=2
 ```
 
 Icarus Verilog runs locally if installed, otherwise in a small container. It checks
@@ -499,6 +531,15 @@ a slow, stalled or bursty memory (see the top of `sim/tb_hdmi_scanout.sv`). A go
 with `RESULT: raster errors 0, memory errors 0, wrong pixels 0, ...`. Change the video block
 only with this passing first.
 
+The second command uses Verilator 5. In one run it programs nine timings,
+including 1080p at 48, 50 and 60 Hz, 720p at 100 and 120 Hz, 1280×960 at
+85 Hz and three custom modes. It checks all four sync polarity combinations,
+every output pixel and every burst under random stalls, switching to a padded
+buffer whose final visible byte ends the pool. It also checks invalid planes
+and a stop and restart with a stalled request and delayed responses.
+Add `+edges` for widths from 1 through 64, a 4095-line frame and widths
+of 511, 512 and 513 pixels.
+
 ### The video block's formal checks
 
 ```
@@ -507,18 +548,18 @@ fpga/formal/run.sh all      # also the long ones, side by side
 lean/check.sh               # address arithmetic, with Lean and Lake
 ```
 
-SymbiYosys uses the same tools as for eth0's clock controller. With the production
-raster and FIFO, `reader` proves that every burst stays inside both the frame and LPDDR4B,
-the next address advances by one burst, and a stalled request stays put. The memory
-can reset at any time and the pixel side can request a restart or report any FIFO
-position. `memcover` reaches the first read, a stalled second read and a return to the
-first address after a reset interrupts a request, a new buffer and an invalid address.
+SymbiYosys uses the same tools as for eth0's clock controller. `reader` uses
+1080p with any starting address. `stride` uses two rows with arbitrary width
+and pitch. Both prove that bursts stay within their rows and the DMA pool,
+split at the right boundary, advance to the next row and stay put during a
+stall. The memory can reset at any time and the pixel side can report any
+FIFO position or request a restart. `memcover` and `stridecover` exercise an
+invalid plane, an unaligned buffer, stalls and reset during a request.
 
-`lean/Scanout.lean` proves the address calculation separately. For any aligned frame
-that fits the bridge window, the bit slice in the reader gives the starting word,
-every byte maps back to its Linux address, and a whole burst within that frame fits
-the chip. The overlay build checks the hypotheses about the frame. The reader proof
-checks the RTL against an independent calculation by subtraction.
+`lean/Scanout.lean` proves the byte and word calculations for arbitrary rows.
+It checks that the last row bounds all the others, that a row needs at most
+one extra beat for alignment, and that the edge beats fit the page-aligned
+pool. The overlay build checks that the pool fits the bridge window.
 
 What the video block does when the memory is
 late (a word not there in time is shown black and thrown away when it arrives, and the
@@ -541,10 +582,9 @@ picture goes on at the right place) is checked with a small raster and a small F
   running out and going on in the same frame, and (`samecover`) a whole frame after one that
   ran out.
 
-`run.sh` runs `reader`, `memcover`, `prove` and `pixcover`. `run.sh all` adds the whole-block
-checks. Side by side on one machine
-they took: `samecover` 4 minutes, `cover` 13, `same` 15, `good` 33, `bmc` 2 hours 40 minutes
-and `relock` 3 hours. The whole-block checks assume no memory reset in mid-run.
+`run.sh` runs the reader and pixel proofs and their cover tasks. `run.sh all` adds the whole-block
+checks. For the previous reader, side by side on one machine
+they took between four minutes and three hours. The whole-block checks assume no memory reset in mid-run.
 A cover task that does not reach all its statements is a failure: the first versions of the
 two-clock checks passed with clocks that never ran. Change the video block only with
 `run.sh` and the simulation passing, and `run.sh all` before a release.

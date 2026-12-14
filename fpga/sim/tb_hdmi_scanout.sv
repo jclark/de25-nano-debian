@@ -77,6 +77,9 @@ module tb;
 
     hdmi_scanout #(.AW(FIFO_AW)) dut (
         .enable(enable), .fb_base(base), .events(events),
+        .line_length(HA*4), .line_count(VA-1), .line_pitch(HA*4),
+        .horizontal({16'(HT), 16'(HT-HBP), 16'(HA+HFP), 16'(HA)}),
+        .vertical({16'(VT), 16'(VT-VBP), 16'(VA+VFP), 16'(VA)}), .polarity(2'b11),
         .mem_clk(mem_clk), .mem_reset_n(mem_reset_n),
         .mem_address(mem_address), .mem_burstcount(mem_burstcount), .mem_read(mem_read),
         .mem_readdata(mem_readdata), .mem_readdatavalid(mem_readdatavalid),
