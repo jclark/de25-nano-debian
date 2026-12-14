@@ -4,8 +4,9 @@ Stage one combines steps 1 and 2 in one core. Linux and the 1080p60 reader share
 LPDDR4B through the full bridge and the memory controller. The board tests are described
 in [the FPGA notes](../fpga/README.md#the-video-block-when-the-memory-is-busy).
 The first HDLCD implementation covers steps 3 and 4. The fixed 1080p60 core passed
-its [board test](#fixed-1080p60-board-test). Base 0.10 implements step 5,
-programmable timings at 148.5 MHz. Programmable pixel clocks come last.
+its [board test](#fixed-1080p60-board-test). Base 0.10 implements step 5
+and passed the [programmable timing board test](#programmable-timing-board-test)
+at 148.5 MHz. Programmable pixel clocks come last.
 
 The alternative to both is to keep the frame buffer in the SoC's memory, for which
 [rgb888.md](rgb888.md) is the one improvement on offer. This plan does not build on RGB888.
@@ -239,6 +240,32 @@ on both designs.
 |---|---:|---:|---:|---:|---:|
 | Base | 6,230 | 64 | 1 | 0.268 ns | 0.007 ns |
 | Example | 6,247 | 64 | 1 | 0.243 ns | 0.006 ns |
+
+## Programmable timing board test
+
+On 14 December 2026 a one-time boot of base 0.10 used the same kernel and
+MS2109 as the fixed timing test. Linux selected 1080p60. DRM switched to
+1080p50 and back to 1080p60. The horizontal total changed from 2200 to 2640
+and back, with 1125 lines and a 148.5 MHz pixel clock throughout.
+
+| Mode | Measured rate from DRM flip events | Consecutive flips | Missed frames |
+|---|---:|---:|---:|
+| 1080p60 | 60.0001 Hz | 240 | 0 |
+| 1080p50 | 49.9997 Hz | 240 | 0 |
+| 1080p60 | 59.9998 Hz | 240 | 0 |
+
+The dark buffer used 7680 bytes per row. The light buffer added four
+white padding bytes to each row, so the start of each successive row
+advanced four bytes within a 32-byte memory word. Each run started with
+slow flips so the capture device could see both pictures. Allowing one
+second for the input to settle after each modeset, the luma of all 106
+captured frames matched, including both pictures in all three runs.
+
+Back at 1080p60, ten captures of each test picture matched all 41,472,000
+pixels. With `soak 60 --load`, three processes copied memory while another
+rewrote the frame buffer six times a second. All 302 captured frames matched.
+Across the trial the driver counted 9,721 completed frame reads, zero
+underruns and zero bus errors.
 
 ## What else it touches
 
