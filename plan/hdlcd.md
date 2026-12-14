@@ -286,6 +286,24 @@ the FIFO read data inferred 28 RAMB36E1 or 56 DP16KD blocks respectively.
 These are synthesis results. Each target still needs pin assignments,
 clock constraints and a timing check after routing.
 
+## AXI4 board test
+
+On 14 December 2026 a one-time boot of base 0.12 used AXI4 throughout
+the framebuffer path to LPDDR4B. The HPS image stayed at 0.3. The kernel,
+MS2109 capture device and test pictures were the same as in the
+[0.10 trial](#programmable-timing-board-test).
+
+DRM reported 240 consecutive flips at each of 1080p60, 1080p50 and
+1080p60 again, with no missed frames. The two buffers used pitches of
+7680 and 7684 bytes. After one second to settle at each mode change,
+all 106 captured frames matched, with both pictures seen in each mode.
+This test does not rule out the [page-flip race](hdlcd-lean.md).
+
+At 1080p60 all 41,472,000 test pixels matched. During `soak 60 --load`
+three processes copied memory while another rewrote the framebuffer five
+times a second. All 303 sampled frames matched. The driver counted 9,110
+completed frame reads across the trial, zero underruns and zero bus errors.
+
 ## What else it touches
 
 - Timing has to close at 148.5 MHz with the raster's counters set by registers in place of
