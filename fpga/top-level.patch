@@ -86,7 +86,7 @@
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +183,57 @@
+@@ -157,6 +183,67 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -97,8 +97,8 @@
 +    wire [63:0]  hub_cnt;
 +    // The SoC's two SPI masters (spi0 and spi1 in the kernel's device tree), for a derived
 +    // design to put on pins of its own; the base puts them on none. From the SoC: the clock,
-+    // data out and two chip selects (low when chosen). To the SoC: data in, driven in
-+    // ext/logic.svh; the base's file ties it high.
++    // data out and two chip selects (low when chosen). To the SoC: data in, held high after
++    // the hook below unless the hook takes it.
 +    wire         spim0_sclk, spim0_mosi, spim0_miso, spim0_ss0_n, spim0_ss1_n;
 +    wire         spim1_sclk, spim1_mosi, spim1_miso, spim1_ss0_n, spim1_ss1_n;
 +    // The PTP reference clock input from the FPGA (emac_ptp_clk), driven by ptp_refclk below:
@@ -137,14 +137,24 @@
 +
 +    // Hook: the declarations and logic of a derived design. It comes before the system below
 +    // so that the hook among its connections can use what is declared here. The file must
-+    // drive fpga2hps_interrupts, hub_cnt_clk, hub_cnt, spim0_miso and spim1_miso; the base's
-+    // file ties them off and does nothing else.
++    // drive fpga2hps_interrupts, hub_cnt_clk and hub_cnt; the base's file ties them off and
++    // does nothing else.
 +`include "ext/logic.svh"
++
++    // The SPI masters' data inputs, held high unless the hook takes them: a derived design
++    // that uses SPI master 0 defines EXT_USES_SPIM0 in its ext/logic.svh and drives
++    // spim0_miso there; SPI master 1 likewise, with EXT_USES_SPIM1 and spim1_miso.
++`ifndef EXT_USES_SPIM0
++    assign spim0_miso = 1'b1;
++`endif
++`ifndef EXT_USES_SPIM1
++    assign spim1_miso = 1'b1;
++`endif
 +
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -235,9 +312,240 @@
+@@ -235,9 +322,240 @@
          .user_switches_export                 (fpga_switches),
          .user_push_buttons_export             (fpga_debounced_buttons),
          //

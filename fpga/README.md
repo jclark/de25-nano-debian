@@ -177,19 +177,20 @@ places, and a derived design's files take the place of the base's.
   them ends with a comma. The base's are empty.
 - `logic.svh` is included just before the SoC system is instantiated, so that
   `connections.svh` can use what it declares. Implicit wires are switched off: declare
-  everything. It must drive five signals, which the base's file ties off:
+  everything. It must drive three signals, which the base's file ties off:
   `fpga2hps_interrupts[31:0]`, the FPGA-to-SoC interrupt lines (GIC SPI 49 + bit, level);
-  `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input; and `spim0_miso`
-  and `spim1_miso`, the data inputs of the SoC's two SPI masters (held high when not
-  used). Before
+  and `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input. Before
   `de25-nano-core-base` 0.6 there was a fourth, `emac_ptp_ref_clk`, eth0's PTP reference
   clock from the FPGA; the base drives it now (below), and a derived design that still
   drives it fails to build, with two drivers on one net.
 - The SoC's two SPI masters (`spi0` and `spi1` in the kernel's device tree) are routed to
-  the FPGA and the base puts them on no pin: a derived design may. Beside the data inputs
-  above it has, for each, the clock, data out and two chip selects (low when chosen):
-  `spim0_sclk`, `spim0_mosi`, `spim0_ss0_n`, `spim0_ss1_n`, and the same with `spim1`. It
-  connects them to ports of its own and enables the node in its overlay. Up to base 0.6 the
+  the FPGA and the base puts them on no pin: a derived design may. It has, for each, the
+  clock, data out and two chip selects (low when chosen): `spim0_sclk`, `spim0_mosi`,
+  `spim0_ss0_n`, `spim0_ss1_n`, and the same with `spim1`. It connects them to ports of its
+  own and enables the node in its overlay. The data inputs, `spim0_miso` and `spim1_miso`,
+  are held high by the top level after `logic.svh`, unless that file takes them: for SPI
+  master 0 it has `` `define EXT_USES_SPIM0 `` and drives `spim0_miso`, and likewise
+  `EXT_USES_SPIM1` and `spim1_miso`. A design that does not use them writes nothing. Up to base 0.6 the
   base had them on pins 33, 35, 37, 39 and 40 of JP1 and JP2, which are now free.
 - It may use the top level's ports, and `sys_clk_100` and `sys_clk_100_reset_n`, the
   100 MHz system clock and its reset. Among the ports are the four 10 MHz inputs,
