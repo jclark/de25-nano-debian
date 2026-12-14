@@ -105,10 +105,9 @@ The kernel side, in the tree this repository builds (7.4-rc6):
   | 0x230 | COMMAND | bit 0 starts the raster |
   | 0x240 to 0x24c | PIXEL_FORMAT, RED_SELECT, GREEN_SELECT, BLUE_SELECT | bytes a pixel; each colour's position and width |
 
-- Changing buffers without tearing: the driver writes FB_BASE at any time and tells the
-  program on the next vertical sync interrupt. The logic takes the four frame buffer
-  registers once a frame and raises the interrupt at that moment; the end-of-frame restart
-  the video block already has is the place.
+- The logic takes the four frame buffer registers together once a frame
+  and raises the interrupt at that moment. The driver can arm the event
+  before it writes FB_BASE. See the [page-flip race and proposed proof](hdlcd-lean.md).
 - The transmitter (ADV7513) takes pixel clocks up to 165 MHz, and the kernel's driver holds
   it to that: 1080p60 (148.5 MHz) is in practice the largest mode. It becomes a node on I2C0
   in the overlay, with the measured `adi,clock-delay = <(-800)>` and the input settings the

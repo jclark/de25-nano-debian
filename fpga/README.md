@@ -546,6 +546,7 @@ statement reached. Change the controller only with both passing.
 fpga/sim/run.sh
 fpga/sim/run-modes.sh +seed=37 +frames=2
 fpga/axi/run.sh +seed=37
+tools/hdlcd-driver/run.sh    # after the kernel build
 ```
 
 Icarus Verilog runs locally if installed, otherwise in a small container. It checks
@@ -571,6 +572,20 @@ simulation. It separates write addresses and data, stalls responses and
 checks a padded frame ending at the top of the 32-bit address space. It
 also rejects a frame one byte too long and injects a read error.
 
+The [driver test](../tools/hdlcd-driver/run.sh) compiles selected Linux
+HDLCD callbacks on the host and connects their register accesses to
+the portable AXI controller in Verilator. It needs Python 3, host C and
+C++ compilers, make, Verilator 5, `work/linux` and `out/kernel/config`.
+Set `LINUX_SRC` and `KCONFIG` to use a different checkout and configuration.
+The test checks the register sequence, interrupts, DMA reads and every
+pixel clock for all four sync polarities. Traces go in `work/sim/hdlcd-driver/`.
+
+The last run delays the plane update after the driver arms a flip. It
+checks that the driver reports vblank to DRM before writing FB_BASE and
+the controller displays the old buffer for another frame. The test stands
+in for DRM's event queue. See the [protocol verification note](../plan/hdlcd-lean.md)
+for the implications for buffer reuse.
+
 After Quartus generates the design, run `fpga/cosim/run.sh` with the
 applied design directory as its optional first argument. It defaults to
 the base build. Python 3 and Verilator 5 exercise the generated AXI
@@ -585,8 +600,6 @@ bursts of different lengths. To change the stalls, pass
 ```
 fpga/formal/run.sh          # seconds
 fpga/formal/run.sh all      # also the long ones, side by side
-lean/check.sh --rtl-only    # Lean proofs without the kernel tree
-lean/check.sh               # also exercise the Linux callbacks against the RTL
 ```
 
 SymbiYosys uses the same tools as for eth0's clock controller. The AXI-Lite
@@ -603,18 +616,6 @@ split at the right boundary, advance to the next row and stay put during a
 stall. The memory can reset at any time and the pixel side can report any
 FIFO position or request a restart. `memcover` and `stridecover` exercise an
 invalid plane, an unaligned buffer, stalls and reset during a request.
-
-[The Lean contract](../lean/README.md) specifies the Linux driver's MMIO,
-interrupts, frame reads and RGB output. Lean proves selected obligations
-against extracted RTL. The full check also compiles the kernel's HDLCD
-callbacks and drives the portable controller in Verilator. It reproduces
-the early flip notification possible if the driver is preempted after
-arming a vblank event and before writing FB_BASE.
-
-`lean/Scanout.lean` proves the byte and word calculations for arbitrary rows.
-It checks that the last row bounds all the others, that a row needs at most
-one extra beat for alignment, and that the edge beats fit the page-aligned
-pool. The overlay build checks that the pool fits the bridge window.
 
 What the video block does when the memory is
 late (a word not there in time is shown black and thrown away when it arrives, and the
