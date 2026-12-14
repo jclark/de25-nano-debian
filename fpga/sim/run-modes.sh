@@ -6,7 +6,8 @@ cd "$top"
 obj=work/sim/hdlcd
 mkdir -p "$obj"
 verilator --lint-only -Wall fpga/src/hdlcd_regs.sv
+verilator --lint-only -Wall fpga/src/hdmi_clock.sv
 verilator --lint-only -Wall fpga/src/hdmi_scanout.sv fpga/sim/scanout_fixture.sv fpga/src/video_scanout.sv
 verilator --binary --timing -j 4 --top-module tb_modes --Mdir "$obj" \
-    fpga/sim/tb_modes.sv fpga/src/hdlcd_regs.sv fpga/src/hdmi_scanout.sv fpga/sim/scanout_fixture.sv fpga/src/video_scanout.sv
+    fpga/sim/tb_modes.sv fpga/src/hdmi_clock.sv fpga/src/hdlcd_regs.sv fpga/src/hdmi_scanout.sv fpga/sim/scanout_fixture.sv fpga/src/video_scanout.sv
 exec "$obj/Vtb_modes" "$@"

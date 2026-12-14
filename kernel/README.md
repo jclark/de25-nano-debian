@@ -83,8 +83,9 @@ apply both to a separate checkout of the branch before building. In a fresh buil
 `LINUX_REPO=file:///absolute/path/to/checkout kernel/build.sh` to build that branch locally.
 
 The build merges `de25-nano.fragment` into arm64 `defconfig`. The fragment explains each
-setting. DRM, HDLCD and the ADV7511 driver for the board's ADV7513 are built in so the
-console can start before modules load. Older cores supply a `simple-framebuffer` node
+setting. DRM, HDLCD, the ADV7511 driver for the board's ADV7513 and the Altera
+GPIO driver for pixel clock selection are built in so the console can start
+before modules load. Older cores supply a `simple-framebuffer` node
 instead and still need `CONFIG_FB_SIMPLE=y`. The core's overlay chooses which drivers
 probe.
 

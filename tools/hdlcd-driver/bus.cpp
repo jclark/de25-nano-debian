@@ -7,7 +7,7 @@
 #include <stdexcept>
 
 extern "C" {
-void start(unsigned, unsigned, unsigned, unsigned);
+void start(unsigned, unsigned, unsigned, unsigned, int);
 void arm_flip();
 void finish_flip(unsigned);
 void service();
@@ -116,16 +116,16 @@ static void runUntil(unsigned target) {
 
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
-    require(argc == 4 || argc == 5, "width height polarities [delay]");
+    require(argc == 5 || argc == 6, "width height polarities kHz [delay]");
     unsigned w = std::stoul(argv[1]), h = std::stoul(argv[2]), flags = std::stoul(argv[3]);
     for (int n = 0; n < 8; ++n) tick();
     d.reset_n = d.pix_ready = 1;
     capture = true;
-    start(w, h, flags, 4*w + 16);
+    start(w, h, flags, 4*w + 16, std::stoi(argv[4]));
     runUntil(w);
     arm_flip();
     // A preempted task can miss the latch between atomic_begin and atomic_update.
-    if (argc == 5) runUntil(h*(w+32) + 24);
+    if (argc == 6) runUntil(h*(w+32) + 24);
     finish_flip(4*w + 28);
     runUntil(2*(w+32)*(h+9));
     capture = false;

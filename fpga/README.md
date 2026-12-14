@@ -47,8 +47,8 @@ What the base core gives Linux:
 | JP1 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC0, `i2c@10c02a00`) |
 | JP2 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC1, `i2c@10c02b00`) |
 | the board's I2C bus with the fan controller and the HDMI transmitter | I2C bus 0: the fan controller gets its kernel driver (`amc6821`); the ADV7511 driver handles the HDMI transmitter |
-| HDMI socket | Progressive video from LPDDR4B at a 148.5 MHz pixel clock |
-| user LEDs 0 to 2 (they light on a low level) | diagnostics: 0 pixel clock PLL locked, 1 PLL lost lock since load, 2 the video block ran out of data in the last half second. Healthy: LED 0 off, 1 and 2 on. |
+| HDMI socket | Progressive video from LPDDR4B at a pixel clock of 74.25 or 148.5 MHz |
+| user LEDs 0 to 2 (they light on a low level) | diagnostics: 0 pixel clock PLL locked, 1 PLL lost lock since load, 2 the video block ran out of data in the last half second at 148.5 MHz or second at 74.25 MHz. Healthy: LED 0 off, 1 and 2 on. |
 
 The header signals are 3.3 V logic. On both headers pin 11 is 5 V and pin 12 is ground;
 pin 29 is 3.3 V and pin 30 is ground. [how-it-works.md](../how-it-works.md) has the full pin
@@ -100,13 +100,14 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `tcl/export_connections.tcl` | Passes those connections up the three levels of the design |
 | `tcl/hps_settings.tcl`, `hps-settings.txt`, `BOOT_NAME` | The SoC settings as Platform Designer reports them, the record of them, and their name (`base`): see "The SoC settings" below |
 | `tcl/sys_pll.tcl` | Sets the system PLL's reference to the 50 MHz the board gives it (Altera's port of the design left it at 100 MHz, so the "100 MHz" system clock ran at 50 MHz) |
-| `tcl/hdmi_base.tcl` | Adds a 148.5 MHz pixel clock and a read-only AXI4 port for the video block |
+| `tcl/hdmi_base.tcl` | Adds 148.5 and 74.25 MHz outputs on one PLL and a read-only AXI4 port for the video block |
 | `tcl/lpddr4b.tcl` | Configures the FPGA memory controller and connects the full HPS-to-FPGA bridge and the video reader to it |
-| `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The lightweight bridge registers for HDLCD and eth0's PTP clock controller, and the PTP PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
+| `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The lightweight bridge registers for HDLCD, its pixel clock PIO and eth0's PTP clock controller, and the PTP PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
 | `tcl/no_niosv_fabric.tcl`, `tcl/no_niosv_base.tcl` | Remove Altera's Nios V processor and on-chip test memory. Export the full HPS-to-FPGA bridge to the memory controller. The top level ties off the unused FPGA-to-HPS and FPGA-to-SDRAM ports. |
 | `top-level.patch` | The changes to the four files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints, and the makefile fragment that built the Nios V's firmware |
 | `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
 | `src/hdlcd_regs.sv` | HDLCD registers and interrupt on the lightweight bridge |
+| `src/hdmi_clock.sv` | Switches both the reader and the transmitter between the two pixel clocks |
 | `src/video_scanout.sv` | Reads XRGB8888 rows and generates progressive RGB video on a separate pixel clock |
 | `src/hdmi_scanout.sv` | DE25-Nano DMA pool and address translation |
 | `axi/hdlcd_axi.sv`, `axi/axi_lite_regs.sv` | Portable AXI4 framebuffer reader and AXI4-Lite control interface |
@@ -320,8 +321,23 @@ Its offsets follow `drivers/gpu/drm/arm/hdlcd_regs.h` in Linux. COMMAND bit 0
 starts and stops the raster. A stop drains outstanding reads, including a request
 held off by the memory controller. The next start begins in vertical blanking.
 
+Base 0.13 adds one internal Altera PIO output at 0x20010120 to 0x2001012f.
+The data register reads back the requested selection. Linux's `gpio-mux-clock`
+chooses between two outputs of the HDMI PLL. A zero selects 148.5 MHz
+(the reset value) and a one selects 74.25 MHz. See the
+[mode list and rate limits](../plan/hdlcd.md#stage-4-two-pixel-clocks).
+
+The PLL stays locked during a change. The 100 MHz sequencer in
+[`hdmi_clock.sv`](src/hdmi_clock.sv) waits for the old gate to close before
+requesting the new one. Each request passes through two synchroniser stages
+and reaches its gate on a falling edge. The gate state returns through two
+more stages. The sequencer finishes each handshake even if the PIO changes
+again. Only when the selected gate is open and the PLL locked does
+`pix_ready` let the reader's five-stage reset synchroniser start. The same
+clock drives the reader and the transmitter pin.
+
 The rising edge of COMMAND bit 0 takes the eight timing fields and the two sync
-polarities. The raster starts in blanking, with a fixed 148.5 MHz pixel clock.
+polarities.
 The register block converts the lengths less one to 16-bit coordinates. It holds
 them steady until stop so they can cross to the pixel clock during reset. Vertical
 sync changes on the leading edge of horizontal sync. The reader requests the next
@@ -557,9 +573,11 @@ a slow, stalled or bursty memory (see the top of `sim/tb_hdmi_scanout.sv`). A go
 with `RESULT: raster errors 0, memory errors 0, wrong pixels 0, ...`. Change the video block
 only with this passing first.
 
-The second command uses Verilator 5. In one run it programs nine timings,
-including 1080p at 48, 50 and 60 Hz, 720p at 100 and 120 Hz, 1280×960 at
-85 Hz and three custom modes. It checks all four sync polarity combinations,
+The second command uses Verilator 5. In one run it programs 16 timings,
+including 1080p at 24, 25, 30, 48, 50 and 60 Hz, 720p at 25, 30, 50, 60,
+100 and 120 Hz, 1280×960 at 85 Hz and three custom modes. It checks pulse
+widths at the mux output, changes in both directions, an immediate start
+after selection, and loss and recovery of PLL lock. It checks all four sync polarity combinations,
 every output pixel and every burst under random stalls, switching to a padded
 buffer whose final visible byte ends the pool. It also checks invalid planes
 and a stop and restart with a stalled request and delayed responses.
@@ -578,7 +596,10 @@ the portable AXI controller in Verilator. It needs Python 3, host C and
 C++ compilers, make, Verilator 5, `work/linux` and `out/kernel/config`.
 Set `LINUX_SRC` and `KCONFIG` to use a different checkout and configuration.
 The test checks the register sequence, interrupts, DMA reads and every
-pixel clock for all four sync polarities. Traces go in `work/sim/hdlcd-driver/`.
+pixel clock for all four sync polarities at both requested rates. It runs
+Linux's HDLCD mode validation and mux rate comparison with two modelled
+fixed parents. Its clock stub records the request. The board trial checks
+actual clock changes. Traces go in `work/sim/hdlcd-driver/`.
 
 The last run delays the plane update after the driver arms a flip. It
 checks that the driver reports vblank to DRM before writing FB_BASE and
@@ -601,6 +622,11 @@ bursts of different lengths. To change the stalls, pass
 fpga/formal/run.sh          # seconds
 fpga/formal/run.sh all      # also the long ones, side by side
 ```
+
+The pixel clock proof uses ABC PDR to check that the gates are mutually
+exclusive, every output edge comes from an input edge, and a ready clock
+matches the acknowledged request. Bitwuzla reaches both rates and a return
+to the fast clock after loss of lock.
 
 SymbiYosys uses the same tools as for eth0's clock controller. The AXI-Lite
 proof tracks each address, payload and response through stalls, simultaneous
@@ -656,7 +682,20 @@ cd work/fpga/base/agilex5-ed-hps-baseline/terasic-de25-nano-devkit/baseline-a55
 ../../../../../../fpga/q quartus_sta -t io.tcl        # writes io_setup*.rpt, io_hold*.rpt
 ```
 
-Use `tools/hdmi-capture-test.py BOARD check` for the picture. The I2C delay sweep is
+Check setup and hold for all 27 video pins at each rate and operating
+condition in `io_*.rpt`. The report names include the rate in kHz.
+The clock and its enable take different routes to each AND gate.
+Three logic cells delay the enable so the falling clock edge gets
+there first. Their delay varies with placement and routing.
+`build.sh` runs `io.tcl` after each fit. Look for `HDMI gate` in the log.
+The check compares the two arrivals at the gate, before their shared
+route to the pin. For either transition of the enable, it requires at
+least 100 ps after the falling edge and 100 ps before the next rising
+edge at every operating condition. A missing path or a smaller margin
+stops the build.
+
+Use `tools/hdmi-capture-test.py BOARD check` for a packed 1080p framebuffer.
+Add `--size 1280x720` for a packed 720p framebuffer. The I2C delay sweep is
 for older cores only. The driver owns the transmitter on HDLCD cores.
 
 ### The overlay alone

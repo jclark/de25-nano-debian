@@ -30,7 +30,7 @@ def sample(x, y, w, h, flags, base, pitch):
     return active, hs, vs, rgb
 
 
-def driver_actions(w, h, flags, debug, old, new, delay):
+def driver_actions(w, h, flags, debug, old, new, khz, delay):
     def update(base, pitch):
         return [('W', 0x104, pitch), ('W', 0x10c, pitch),
                 ('W', 0x108, h-1), ('W', 0x100, base)]
@@ -43,7 +43,7 @@ def driver_actions(w, h, flags, debug, old, new, delay):
             ('W', 0x208, h-1), ('W', 0x204, 3), ('W', 0x20c, 1), ('W', 0x200, 2),
             ('W', 0x218, w-1), ('W', 0x214, 15), ('W', 0x21c, 8), ('W', 0x210, 6),
             ('W', 0x220, 12+flags), ('W', 0x240, 24), ('W', 0x244, 0x810),
-            ('W', 0x248, 0x808), ('W', 0x24c, 0x800), ('C', 148500000), ('W', 0x230, 1)]
+            ('W', 0x248, 0x808), ('W', 0x24c, 0x800), ('C', khz * 1000), ('W', 0x230, 1)]
     arm = [('R', 0x18, debug), ('W', 0x18, debug | 4), ('A', 0)]
     flip = vblank + update(*new) if delay else update(*new) + vblank
     stop = [('R', 0x18, debug | 4), ('W', 0x18, debug), ('W', 0x230, 0), ('W', 0x18, 0)]
@@ -51,7 +51,7 @@ def driver_actions(w, h, flags, debug, old, new, delay):
             arm + flip + done + vblank + done + stop)
 
 
-def check(w, h, flags, delay):
+def check(w, h, flags, khz, delay):
     old = plane(0x1000, 20, 4*w+16)
     new = plane(0x120000, 12, 4*w+28)
     # Preempting the driver after arming the event leaves the old buffer
@@ -119,14 +119,14 @@ def check(w, h, flags, delay):
 
     require(debug is not None and pixels == 2*period and blanks == 2 and not irq
             and replies == len(frames[-1]), "incomplete trace")
-    expected = driver_actions(w, h, flags, debug, old, new, delay)
+    expected = driver_actions(w, h, flags, debug, old, new, khz, delay)
     for i, (got, want) in enumerate(zip_longest(actions, expected)):
         if got != want:
             sys.exit(f"driver action {i} got {got}, expected {want}")
     if delay:
         print("Reproduced vblank before FB_BASE with another frame from the old buffer")
     else:
-        print(f"PASS HDLCD {w}x{h} polarity {flags:02b}, {len(actions)} driver actions, "
+        print(f"PASS HDLCD {w}x{h} {khz} kHz polarity {flags:02b}, {len(actions)} driver actions, "
               f"{pixels} clocks, {sum(map(len, frames))} beats")
 
 
@@ -135,6 +135,7 @@ if __name__ == "__main__":
     parser.add_argument("width", type=int)
     parser.add_argument("height", type=int)
     parser.add_argument("flags", type=int, choices=range(4))
+    parser.add_argument("khz", type=int, choices=[148500, 74250])
     parser.add_argument("delay", nargs="?", choices=["delay"])
     args = parser.parse_args()
-    check(args.width, args.height, args.flags, args.delay)
+    check(args.width, args.height, args.flags, args.khz, args.delay)

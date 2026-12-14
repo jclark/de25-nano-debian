@@ -32,6 +32,8 @@ covered() {   # covered DESIGN TASK HARNESS
 
 for task in prove bmc cover; do one ptp_refclk $task; done
 covered ptp_refclk cover
+for task in prove cover; do one hdmi_clock $task; done
+covered hdmi_clock cover
 for task in prove cover; do one axi_lite_regs $task; done
 covered axi_lite_regs cover
 for task in prove cover; do one axi_id_queue $task; done

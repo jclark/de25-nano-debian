@@ -107,7 +107,7 @@
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +197,94 @@
+@@ -157,6 +197,95 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -135,7 +135,8 @@
 +    wire [31:0]  ptp_ref_csr_writedata, ptp_ref_csr_readdata;
 +    wire [3:0]   ptp_ref_csr_byteenable;
 +    wire         emac1_mdo, emac1_mdoe;
-+    wire         hdmi_pix_clk, hdmi_pll_locked;
++    wire         hdmi_pix_clk, hdmi_pll_locked, hdmi_ready;
++    wire         hdmi_fast, hdmi_slow, hdmi_select;
 +    wire         video_reset_n;
 +    wire         hdmi_dbg_bad;
 +    // The FPGA-to-HPS bridge. The SoC settings have it switched on, and Altera's example had a
@@ -202,7 +203,7 @@
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -172,6 +300,20 @@
+@@ -172,6 +301,20 @@
          // HPS reset to the fabric
          .h2f_warm_reset_handshake_reset_req   (h2f_warm_reset_handshake_reset_req),
          .h2f_warm_reset_handshake_reset_ack   (h2f_warm_reset_handshake_reset_ack),
@@ -223,7 +224,7 @@
          // HPS EMIF interface
          .emif_hps_emif_mem_0_mem_cs           (emif_hps_emif_mem_0_mem_cs),
          .emif_hps_emif_mem_0_mem_ca           (emif_hps_emif_mem_0_mem_ca),
-@@ -228,16 +370,428 @@
+@@ -228,16 +371,432 @@
          .hps_io_gpio41                        (hps_gpio1_io19),
          //
          // Interrupts
@@ -446,7 +447,9 @@
 +        .emac1_mdio_mac_mdoe                  (emac1_mdoe),
 +        // HDMI: pixel clock, and the frame buffer read port into LPDDR4B
 +        .hdmi_clk50_clk                       (hdmi_clk50),
-+        .hdmi_pix_clk_clk                     (hdmi_pix_clk),
++        .hdmi_pix_clk0_clk                    (hdmi_fast),
++        .hdmi_pix_clk1_clk                    (hdmi_slow),
++        .hdmi_select_export                   (hdmi_select),
 +        .hdmi_pll_locked_export               (hdmi_pll_locked),
 +        .hdmi_mem_arid                        (1'b0),
 +        .hdmi_mem_araddr                      (hdmi_scanout::offset(dma_addr)),
@@ -558,6 +561,12 @@
 +        .response_ready(ram_bready), .response_last(1'b1)
 +    );
 +
++    hdmi_clock u_hdmi_clock (
++        .clk(sys_clk_100), .slow(hdmi_select), .locked(hdmi_pll_locked),
++        .fast_clk(hdmi_fast), .slow_clk(hdmi_slow),
++        .pix_clk(hdmi_pix_clk), .pix_ready(hdmi_ready)
++    );
++
 +    hdlcd_axi #(
 +        .DMA_BASE(hdmi_scanout::FB_BASE), .DMA_BYTES(33'(hdmi_scanout::FB_SIZE))
 +    ) u_hdlcd_axi (
@@ -589,21 +598,17 @@
 +        .m_axi_rresp          (hdmi_mem_rresp),
 +        .m_axi_rvalid         (hdmi_mem_rvalid),
 +        .m_axi_rready         (hdmi_mem_rready),
-+        .pix_clk(hdmi_pix_clk), .pix_ready(hdmi_pll_locked),
++        .pix_clk(hdmi_pix_clk), .pix_ready(hdmi_ready),
 +        .vid_d(hdmi_tx_d), .vid_de(hdmi_tx_de),
 +        .vid_hs(hdmi_tx_hs), .vid_vs(hdmi_tx_vs), .dbg_bad(hdmi_dbg_bad)
 +    );
-+    // The pixel clock goes to the transmitter not inverted, as in Terasic's and Macnica's
-+    // designs. Timing report of 2026-11-13: the clock pin is 2.1 to 3.1 ns faster than the data
-+    // pins, so the transmitter's rising edge falls 3.6 ns or more after the data of the previous
-+    // cycle settled and 2.1 ns or more before it changes (it needs 1.8 ns and 1.3 ns). Inverted,
-+    // as it was at first, the edge came 0.3 to 0.8 ns after the data changed.
++    // Forward the same non-inverted clock that launches the video pins.
 +    assign hdmi_tx_clk = hdmi_pix_clk;
 +
 +    // HDMI diagnostics on LEDs 0 to 2:
 +    //   0: pixel PLL locked now
 +    //   1: the PLL lost lock at some time since it first locked (stays until the fabric is reloaded)
-+    //   2: the scan-out ran out of frame buffer data in the last half second
++    //   2: the scan-out ran out of frame buffer data in the last 74.25 million pixels
 +    reg  [1:0]  hdmi_lock_sync;
 +    reg         hdmi_seen_lock, hdmi_lost_lock;
 +    always_ff @(posedge sys_clk_100) begin
@@ -671,7 +676,7 @@
  set_global_assignment -name IP_FILE ip/fabric_subsys/h2f_axi_bridge.ip
  set_global_assignment -name IP_FILE ip/fabric_subsys/dipsw_pio.ip
  set_global_assignment -name IP_FILE ip/fabric_subsys/ace5lite_cache_coherency_translator.ip
-@@ -271,22 +269,12 @@
+@@ -271,22 +269,13 @@
  set_global_assignment -name IP_FILE ip/baseline_top/sys_reset.ip
  set_global_assignment -name QSYS_FILE baseline_top.qsys
  
@@ -691,11 +696,12 @@
  #============================================================
  # Variant RTL source files
  #============================================================
++set_global_assignment -name SYSTEMVERILOG_FILE src/hdmi_clock.sv
 +set_global_assignment -name SYSTEMVERILOG_FILE src/hdmi_scanout.sv
  set_global_assignment -name SYSTEMVERILOG_FILE baseline_a55.sv
  set_global_assignment -name SYSTEMVERILOG_FILE src/debounce.sv
  set_global_assignment -name SYSTEMVERILOG_FILE src/clocks_and_resets.sv
-@@ -304,13 +292,225 @@
+@@ -304,14 +293,226 @@
  set_global_assignment -name BOARD default
  set_global_assignment -name PWRMGT_VOLTAGE_OUTPUT_FORMAT "LINEAR FORMAT"
  set_global_assignment -name PWRMGT_LINEAR_FORMAT_N "-12"
@@ -841,6 +847,7 @@
 +set_global_assignment -name SYSTEMVERILOG_FILE axi/axi_id_queue.sv
  set_global_assignment -name IP_FILE ip/fabric_subsys/ptp_ref_bridge.ip
  set_global_assignment -name IP_FILE ip/fabric_subsys/hdlcd_bridge.ip
+ set_global_assignment -name IP_FILE ip/fabric_subsys/hdmi_select.ip
  set_global_assignment -name IP_FILE ip/baseline_top/ptp_ref_refclk.ip
 +set_global_assignment -name SDC_FILE ptp_refclk_in.sdc
  set_global_assignment -name IP_FILE ip/baseline_top/ptp_ref_pll.ip

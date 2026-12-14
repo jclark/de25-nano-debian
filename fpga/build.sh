@@ -139,6 +139,12 @@ for pll in "u_shell_subsys|u_clks_and_rsts|clks_and_rsts|u_sys_pll|iopll_0 IOPLL
 done
 echo "fpga/build.sh: the PLLs are at their sites"
 
+# Clock skew before each HDMI gate depends on the routing. Verify it
+# for this fit before producing a loadable core image.
+if [ -f "$design/src/hdmi_clock.sv" ]; then
+    (cd "$design" && "$q" quartus_sta -t io.tcl)
+fi
+
 # 3. Overlay: independent of the compile. The base's, which reads the video block's source,
 # then the derived design's fragments, then the names of the core and of the HPS image it
 # loads on.

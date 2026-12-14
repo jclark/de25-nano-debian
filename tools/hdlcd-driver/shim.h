@@ -16,7 +16,7 @@ struct drm_pending_vblank_event { int unused; };
 struct drm_display_mode {
     int crtc_hdisplay, crtc_hsync_start, crtc_hsync_end, crtc_htotal;
     int crtc_vdisplay, crtc_vsync_start, crtc_vsync_end, crtc_vtotal;
-    int flags, crtc_clock;
+    int flags, crtc_clock, clock;
 };
 struct videomode { u32 hfront_porch, hback_porch, hsync_len, vfront_porch, vback_porch, vsync_len; };
 struct drm_gem_dma_object { dma_addr_t dma_addr; };
@@ -30,7 +30,7 @@ struct drm_plane_state { struct drm_framebuffer *fb; u32 dst, src_x, src_y; };
 struct drm_plane { struct drm_plane_state *state; };
 struct drm_crtc_state { struct drm_display_mode adjusted_mode; struct drm_pending_vblank_event *event; };
 struct drm_crtc { struct drm_crtc_state *state; struct drm_plane *primary; };
-struct hdlcd_drm_private { struct drm_crtc crtc; };
+struct hdlcd_drm_private { struct drm_crtc crtc; bool clk; };
 static struct hdlcd_drm_private display;
 
 extern u32 bus_read(u32 reg);
@@ -64,9 +64,14 @@ static inline void hdlcd_write(struct hdlcd_drm_private *h, u32 reg, u32 value)
 #define atomic_inc(x) ((void)0)
 #define spin_lock_irq(x) ((void)0)
 #define spin_unlock_irq(x) ((void)0)
-#define clk_prepare_enable(c) ((void)0)
-#define clk_set_rate(c, n) observe('C', (n))
-#define clk_disable_unprepare(c) ((void)0)
+enum drm_mode_status { MODE_OK, MODE_NOCLOCK };
+#define CLK_MUX_ROUND_CLOSEST 1
+#define abs(n) labs((long)(n))
+static long round_pixel_rate(unsigned long hz);
+#define clk_round_rate(c, n) ((void)(c), round_pixel_rate(n))
+#define clk_prepare_enable(c) ((c) = true)
+#define clk_set_rate(c, n) do { if (!(c)) abort(); observe('C', (n)); } while (0)
+#define clk_disable_unprepare(c) ((c) = false)
 #define drm_crtc_vblank_on(c) ((void)0)
 #define drm_crtc_vblank_off(c) hdlcd_crtc_disable_vblank(c)
 #define drm_crtc_vblank_get(c) hdlcd_crtc_enable_vblank(c)

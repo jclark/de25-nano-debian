@@ -2,9 +2,31 @@
 // layouts in each. Compare with addresses in bytes, independent of packing.
 `timescale 1ps/1ps
 module tb_modes;
-    logic clk = 0, reset_n = 0, pix_clk = 0;
+    logic clk = 0, reset_n = 0, fast_clk = 0, slow_clk = 0;
+    logic locked = 0, slow = 0;
+    wire pix_clk, pix_ready;
+    hdmi_clock mux (.*);
     always #5000 clk = !clk;
-    always #3367 pix_clk = !pix_clk;
+    always #3367 fast_clk = !fast_clk;
+    initial begin
+        #3367;
+        forever #6734 slow_clk = !slow_clk;
+    end
+
+    // Allow a longer low pulse during the handover. Neither gate can
+    // shorten a high pulse, and ready must imply the selected source.
+    time rise_time, fall_time;
+    always @(posedge pix_clk) begin
+        if ($time - fall_time < 3367) $fatal(1, "short low pulse");
+        rise_time = $time;
+    end
+    always @(negedge pix_clk) begin
+        if ($time - rise_time != 3367 && $time - rise_time != 6734)
+            $fatal(1, "bad high pulse");
+        if (enable && pix_ready && $time - rise_time != (slow ? 6734 : 3367))
+            $fatal(1, "wrong clock");
+        fall_time = $time;
+    end
     logic [9:0] address;
     logic read = 0, write = 0;
     logic [31:0] writedata;
@@ -22,7 +44,7 @@ module tb_modes;
     logic mem_waitrequest = 0, mem_readdatavalid = 0;
 
     hdlcd_regs regs (.*);
-    scanout_fixture dut (.mem_clk(clk), .mem_reset_n(reset_n), .pix_pll_locked(reset_n), .*);
+    scanout_fixture dut (.mem_clk(clk), .mem_reset_n(reset_n), .pix_pll_locked(pix_ready), .*);
 
     task automatic store(input logic [9:0] a, input int value);
         @(negedge clk);
@@ -102,6 +124,17 @@ module tb_modes;
         store('h100, dut.FB_BASE + base);
     endtask
 
+    bit target_slow;
+    task automatic start_display;
+        // PIO write immediately followed by COMMAND on the next bus cycle.
+        slow = target_slow;
+        store('h230, 1);
+        while (!pix_ready) begin
+            if (vid_de || !dut.u_video_scanout.pix_rst) $fatal(1, "early restart");
+            @(negedge clk);
+        end
+    endtask
+
     task automatic timing(input int hs, he, ht, vs, ve, vt, input logic [1:0] pol);
         store('h208, h-1); store('h204, vt-ve-1);
         store('h20c, vs-h-1); store('h200, ve-vs-1);
@@ -109,7 +142,7 @@ module tb_modes;
         store('h21c, hs-w-1); store('h210, he-hs-1);
         store('h220, 12 + int'(pol));
         store('h240, 24);
-        store('h230, 1);
+        start_display();
     endtask
 
     task automatic stop_display;
@@ -177,7 +210,8 @@ module tb_modes;
         if (blanks != b+frames+1 || completions < c+frames || completions > c+frames+1 ||
             errors != e || underruns != u) $fatal(1, "frame events");
         stop_display();
-        $display("PASS %0dx%0d in %0dx%0d polarity %b, %0d frames",w,h,ht,vt,pol,frames);
+        $display("PASS %0dx%0d in %0dx%0d at %0d kHz polarity %b, %0d frames",
+                 w,h,ht,vt,slow ? 74250 : 148500,pol,frames);
     endtask
 
     task automatic reject(input int base, pitch, length, lines);
@@ -201,6 +235,13 @@ module tb_modes;
         if ($value$plusargs("seed=%d",seed)) void'($urandom(seed));
         void'($value$plusargs("frames=%d",frames));
         repeat (12) @(negedge clk);
+        locked = 1;
+        wait (pix_ready);
+        repeat (16) begin
+            @(negedge clk);
+            slow = !slow;
+        end
+        wait (pix_ready);
         reset_n = 1;
         store('h018,4);
         w = 64;
@@ -223,7 +264,8 @@ module tb_modes;
         wait (head != tail);
         freeze = 1;
         plane(32,256,256,4);
-        store('h230,1);
+        target_slow = 1;
+        start_display();
         repeat (20) begin
             @(negedge clk);
             if (mem_read || events != 0) $fatal(1, "restart before drain");
@@ -231,13 +273,32 @@ module tb_modes;
         freeze = 0;
         wait (mem_read);
         stop_display();
-        $display("PASS invalid planes and stalled stop/restart");
+        store('h230,1);
+        wait (vid_de);
+        locked = 0;
+        repeat (8) @(negedge pix_clk);
+        if (vid_de || pix_ready || !dut.u_video_scanout.pix_rst) $fatal(1, "lock loss");
+        locked = 1;
+        do @(negedge pix_clk); while (!vid_de);
+        if (vid_d != rgb(32)) $fatal(1, "relock");
+        stop_display();
+        $display("PASS invalid planes, stalled switch/restart and relock");
 
+        mode(1280,1390,1430,1650,720,725,730,750,3,1); // 60
+        target_slow = 0;
+        mode(1920,2448,2492,2640,1080,1084,1089,1125,3,4);
+        mode(1920,2008,2052,2200,1080,1084,1089,1125,3,0);
+        target_slow = 1;
+        mode(1920,2008,2052,2200,1080,1084,1089,1125,3,0); // 30
+        mode(1920,2448,2492,2640,1080,1084,1089,1125,3,4); // 25
+        mode(1920,2558,2602,2750,1080,1084,1089,1125,3,27); // 24
+        mode(1280,1720,1760,1980,720,725,730,750,3,16); // 50
+        mode(1280,3040,3080,3300,720,725,730,750,3,8); // 30
+        mode(1280,3700,3740,3960,720,725,730,750,3,12); // 25
+        target_slow = 0;
         mode(133,134,139,167,39,40,41,42,0,31);
         mode(257,257,264,280,33,34,35,36,1,7);
         mode(4096,4100,4110,4300,8,9,10,11,2,3);
-        mode(1920,2008,2052,2200,1080,1084,1089,1125,3,0);
-        mode(1920,2448,2492,2640,1080,1084,1089,1125,3,4);
         mode(1920,2558,2602,2750,1080,1084,1089,1125,3,27);
         mode(1280,1720,1760,1980,720,725,730,750,3,16);
         mode(1280,1390,1430,1650,720,725,730,750,3,1);

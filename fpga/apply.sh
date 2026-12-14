@@ -80,7 +80,7 @@ qs shell_subsys.qsys "$here/tcl/export_connections.tcl" u_hps_subsys
 qs baseline_top.qsys "$here/tcl/export_connections.tcl" u_shell_subsys
 # The system PLL: its reference is 50 MHz on this board, not the 100 MHz Altera set.
 qs ip/shell_subsys/sys_pll.ip "$here/tcl/sys_pll.tcl"
-# HDMI: a 148.5 MHz pixel clock, and a read port on LPDDR4B for the video block.
+# HDMI: 148.5 and 74.25 MHz pixel clocks, and a read port on LPDDR4B for the video block.
 qs baseline_top.qsys "$here/tcl/hdmi_base.tcl"
 # eth0's PTP reference clock from a header pin: the controller's registers, and its PLL.
 qs fabric_subsys.qsys "$here/tcl/ptp_refclk_fabric.tcl"
@@ -94,7 +94,7 @@ qs baseline_top.qsys  "$here/tcl/lpddr4b.tcl"
 # 2. The added files.
 mkdir -p src sim ext axi
 cp "$here/axi/axi_lite_regs.sv" "$here/axi/hdlcd_axi.sv" "$here/axi/axi_id_queue.sv" axi/
-cp "$here/src/hdlcd_regs.sv" "$here/src/hdmi_scanout.sv" "$here/src/video_scanout.sv" "$here/src/ptp_refclk.sv" src/
+cp "$here/src/hdmi_clock.sv" "$here/src/hdlcd_regs.sv" "$here/src/hdmi_scanout.sv" "$here/src/video_scanout.sv" "$here/src/ptp_refclk.sv" src/
 cp "$here/constraints/hdmi_io.sdc" "$here/constraints/ptp_refclk_in.sdc" "$here/constraints/ptp_refclk.sdc" .
 cp "$here/sim/scanout_fixture.sv" "$here/sim/tb_hdlcd_regs.sv" "$here/sim/tb_hdmi_scanout.sv" "$here/sim/run.sh" "$here/sim/Dockerfile" sim/
 cp "$here/reports/io.tcl" "$here/reports/fp.tcl" "$here/reports/ds.tcl" .

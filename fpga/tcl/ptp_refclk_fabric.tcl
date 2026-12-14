@@ -48,5 +48,21 @@ add_connection u_peripherals_mm_bridge.m0 u_hdlcd_bridge.s0
 set_connection_parameter_value u_peripherals_mm_bridge.m0/u_hdlcd_bridge.s0 baseAddress 0x00010400
 add_interface hdlcd_csr axi4lite master
 set_interface_property hdlcd_csr EXPORT_OF u_hdlcd_bridge.m0
+
+# One internal output with data register readback for gpio-mux-clock.
+# Immediately after the PTP registers, before the HDLCD window.
+add_component u_hdmi_select ip/fabric_subsys/hdmi_select.ip altera_avalon_pio
+load_component u_hdmi_select
+setp width 1
+setp direction Output
+setp resetValue 0
+save_component
+reload_component_footprint u_hdmi_select
+add_connection u_system_clock.out_clk u_hdmi_select.clk
+add_connection u_system_reset.out_reset u_hdmi_select.reset
+add_connection u_peripherals_mm_bridge.m0 u_hdmi_select.s1
+set_connection_parameter_value u_peripherals_mm_bridge.m0/u_hdmi_select.s1 baseAddress 0x00010120
+add_interface hdmi_select conduit end
+set_interface_property hdmi_select EXPORT_OF u_hdmi_select.external_connection
 save_system
 puts SAVED

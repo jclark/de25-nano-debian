@@ -11,6 +11,8 @@ drv = (arm / "hdlcd_drv.c").read_text()
 config = Path(sys.argv[2]).read_text().splitlines()
 if "CONFIG_DRM_HDLCD=y" not in config or "CONFIG_DRM_HDLCD_SHOW_UNDERRUN=y" in config:
     sys.exit("Expected built-in HDLCD with black underrun pixels")
+if not {"CONFIG_COMMON_CLK=y", "CONFIG_GPIO_ALTERA=y"}.issubset(config):
+    sys.exit("Expected built-in common clock and Altera GPIO support")
 if "CONFIG_DEBUG_FS=y" in config:
     print("#define CONFIG_DEBUG_FS 1")
 
@@ -37,6 +39,8 @@ for header, names in [("drm_mode", "DRM_MODE_FLAG_P[HV]SYNC"),
             print(line)
 
 print('#include "shim.h"')
+print(function((linux / "drivers/clk/clk.c").read_text(), "mux_is_better_rate"))
+print(function(crtc, "hdlcd_crtc_mode_valid"))
 print(function((drm / "drm_fb_dma_helper.c").read_text(), "drm_fb_dma_get_gem_addr"))
 print(section(crtc, "static const struct {\n\tu32 fourcc;", "static int hdlcd_set_pxl_fmt"))
 for name in ("enable_vblank", "disable_vblank"):

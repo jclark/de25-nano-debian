@@ -294,10 +294,14 @@ ADV7511 driver polls for a monitor and reads its EDID. DRM provides the console 
 `/dev/fb0` and lets programs switch buffers on a frame boundary. The display needs
 [the two kernel bridge fixes](kernel/README.md#source).
 
-Since base 0.10, DRM selects the sync timing and polarity. The pixel clock
-stays at 148.5 MHz. For example, 1080p50 uses longer lines than 1080p60.
-The monitor must offer a compatible mode for automatic selection. Use XRGB8888.
-Base 0.9 supported only packed 1080p60.
+Since base 0.10, DRM selects the sync timing and polarity. Base 0.13 also
+lets Linux choose the pixel clock. The same PLL supplies 148.5 MHz for
+1080p50/60 and 74.25 MHz for 720p60 and 1080p30, among
+[other modes](plan/hdlcd.md#stage-4-two-pixel-clocks). The HDLCD driver
+requests the rate before starting the raster. Linux's GPIO clock mux driver
+selects it through one internal FPGA output. Both the scan-out and the
+ADV7513 use that clock. The monitor must offer a compatible mode for
+automatic selection. Use XRGB8888.
 
 At vertical blanking the reader takes the next buffer address and line pitch
 together and raises the interrupt. Rows may have padding and may start within

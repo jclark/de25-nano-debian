@@ -1,0 +1,26 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+cover: mode cover
+cover: depth 65
+
+[engines]
+prove: abc pdr
+cover: smtbmc bitwuzla
+
+[script]
+plugin -i slang
+read_slang --top hdmi_clock_fv hdmi_clock_fv.sv hdmi_clock.sv
+prep -top hdmi_clock_fv
+# Model arbitrary edges on all DUT clocks. Leave just the monitor
+# on the implicit global step so its edge checks cannot miss a pulse.
+clk2fflogic a:src=hdmi_clock.sv*
+async2sync
+formalff -clk2ff
+
+[files]
+hdmi_clock_fv.sv
+../src/hdmi_clock.sv

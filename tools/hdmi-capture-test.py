@@ -6,6 +6,7 @@
 #   hdmi-capture-test.py BOARD sweep        the same at each of the transmitter's 8 clock delays
 #   hdmi-capture-test.py BOARD soak [SECS]  a still picture, every captured frame compared (default 60 s)
 #   options: --device /dev/videoN (default /dev/video0), --frames N for each check (default 5),
+#            --size 1280x720 or 1920x1080 (default), matching the active framebuffer,
 #            --load: during soak, keep the board's memory busy (see LOAD below)
 #
 # BOARD is what ssh takes (a host, or user@host); that user needs sudo without a password, and
@@ -20,7 +21,7 @@
 #   - colour comes out as YCbCr 4:2:2, so one bit of one colour changes luma by less than one
 #     step. The first picture ("cal") finds, for each of the 24 data wires, colours where
 #     that one bit does change the luma: a wire with none is reported.
-# Raw frames come at 5 a second, so 1 frame in 12 of the board's 60 is seen.
+# At 1080p raw frames come at 5 a second, so 1 frame in 12 of the board's 60 is seen.
 # When nothing is capturing, the device turns its HDMI input off and then shows colour bars
 # for the first frames: SKIP frames are thrown away at the start of every capture.
 import argparse, random, subprocess, sys, time
@@ -28,11 +29,17 @@ from contextlib import contextmanager
 from queue import Empty, Queue
 from threading import Thread
 
-W, H = 1920, 1080
-FRAME = W * H * 2                     # YUYV
 SKIP = 5
-BW, BH = 40, 20                       # blocks of the calibration picture
-NX, NY = W // BW, H // BH
+
+def set_size(size):
+    global W, H, FRAME, BW, BH, NX, NY
+    W, H = map(int, size.split('x'))
+    FRAME = W * H * 2                 # YUYV
+    # Fit 32 pairs per wire plus the 256 greys at either size.
+    BW, BH = (20 if W == 1280 else 40), 20
+    NX, NY = W // BW, H // BH
+
+
 COEF = (0.299, 0.587, 0.114)
 WIRES = [(ch, bit) for ch in range(3) for bit in range(8)]
 DELAYS = ['-1.2', '-0.8', '-0.4', '0', '+0.4', '+0.8', '+1.2', '+1.6']    # ns, register 0xBA bits 7:5
@@ -47,7 +54,7 @@ for i in range(3):
         a = bytearray(os.urandom(1 << 20) * 48)
         while time.time() < end: a = bytearray(bytes(a))
         os._exit(0)
-f = open('/dev/fb0', 'r+b'); m = mmap.mmap(f.fileno(), 1920 * 1080 * 4); n = 0
+f = open('/dev/fb0', 'r+b'); m = mmap.mmap(f.fileno(), int(sys.argv[2])); n = 0
 while time.time() < end: m[:] = m[:]; n += 1
 for i in range(3): os.wait()
 print(n)
@@ -78,6 +85,9 @@ class Board:
                  'if test -e /dev/fb0 && { test ! -e /sys/firmware/devicetree/base/soc@0/hdlcd@20010400 '
                  '|| grep -qsx enabled /sys/class/drm/card*-HDMI-A-*/enabled; }; then exit 0; fi; '
                  'sleep 1; done; echo "no active HDMI frame buffer after 20 seconds" >&2; exit 1')
+        layout = self.run('cd /sys/class/graphics/fb0 && cat virtual_size stride bits_per_pixel')
+        if layout.split() != [f'{W},{H}', str(W * 4), '32']:
+            sys.exit(f'Need a packed {W}x{H} XRGB8888 framebuffer. Got size, stride and depth {layout.split()}')
         self.blink = self.run('cat /sys/class/graphics/fbcon/cursor_blink')
         self.saved = self.run('mktemp -d /var/tmp/hdmi-capture.XXXXXXXX') + '/fb'
         self.run('sudo -n head -c %d /dev/fb0 > %s && echo 0 | sudo -n tee /sys/class/graphics/fbcon/cursor_blink'
@@ -167,7 +177,7 @@ def calibrate(board, stream):
     def block(i):
         x0, y0 = i % NX * BW, i // NX * BH
         ys = set(f[((y0 + dy) * W + x0 + dx) * 2] for dy in (2, 10, 17) for dx in range(3, BW - 3))
-        o = ((y0 + 10) * W + x0 + 20) * 2
+        o = ((y0 + 10) * W + x0 + BW // 2) * 2
         return (f[o] if len(ys) == 1 else None), f[o + 1], f[o + 3]
     got = [block(i) for i in range(len(blocks))]
     ragged = sum(1 for g in got if g[0] is None)
@@ -185,7 +195,7 @@ def calibrate(board, stream):
     return chosen
 
 def pictures(chosen):
-    """wire: 24 bands of 45 rows, one wire toggling at random on every pixel; grey: random grey on every pixel."""
+    """wire: 24 equal bands, one wire toggling at random on every pixel; grey: random grey on every pixel."""
     rnd = random.Random(11); wire = bytearray(); wpred = bytearray(); grey = bytearray(); gpred = bytearray()
     for w in WIRES:
         for c, y0, y1 in chosen[w]:
@@ -228,12 +238,14 @@ def check(board, stream, pics, n):
             % (sum(per), nw * W * H, ' (%s)' % bad if bad else '', g, ng * W * H,
                ', %d frames with colour in a grey picture' % tinted if tinted else ''))
 
-ap = argparse.ArgumentParser(usage='%(prog)s [--device DEV] [--frames N] BOARD {check,sweep,soak} [SECS]')
+ap = argparse.ArgumentParser(usage='%(prog)s [--device DEV] [--frames N] [--size WxH] BOARD {check,sweep,soak} [SECS]')
 ap.add_argument('board'); ap.add_argument('mode', choices=['check', 'sweep', 'soak'])
 ap.add_argument('secs', nargs='?', type=float, default=60)
 ap.add_argument('--device', default='/dev/video0'); ap.add_argument('--frames', type=int, default=5)
+ap.add_argument('--size', choices=['1920x1080', '1280x720'], default='1920x1080')
 ap.add_argument('--load', action='store_true')
 a = ap.parse_args()
+set_size(a.size)
 board = Board(a.board); setup(a.device); failed = False
 if a.mode == 'sweep' and board.run('test ! -e /sys/firmware/devicetree/base/soc@0/hdlcd@20010400 || echo hdlcd'):
     sys.exit('HDLCD uses the kernel driver. Set adi,clock-delay in the overlay for each test boot.')
@@ -260,7 +272,7 @@ with capture(a.device) as stream:
             if a.load:
                 # it stops by itself, a few seconds after the capture: it must not outlive this
                 # program, or it would write the test picture back over the restored console
-                load = subprocess.Popen(['ssh', '-o', 'BatchMode=yes', a.board, 'sudo -n python3 - %d' % (a.secs + 4)],
+                load = subprocess.Popen(['ssh', '-o', 'BatchMode=yes', a.board, 'sudo -n python3 - %d %d' % (a.secs + 4, W * H * 4)],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
                 load.stdin.write(LOAD); load.stdin.close(); time.sleep(2)
             t0 = time.time()

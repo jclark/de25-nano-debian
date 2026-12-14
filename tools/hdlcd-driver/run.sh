@@ -22,12 +22,14 @@ verilator -j 4 --cc --exe --build --top-module hdlcd_axi --Mdir "$obj" \
     fpga/src/video_scanout.sv "$PWD/$src/bus.cpp" "$PWD/$obj/callbacks.o"
 
 trace() {
-    log="$obj/$1x$2-$3${4:+-late}.trace"
+    log="$obj/$1x$2-$3-$4${5:+-late}.trace"
     "$obj/Vhdlcd_axi" "$@" > "$log"
     python3 "$src/check.py" "$@" < "$log"
 }
-trace 128 7 0
-trace 191 8 1
-trace 513 3 2
-trace 257 5 3
-trace 257 5 3 delay
+for khz in 148500 74250; do
+    trace 128 7 0 "$khz"
+    trace 191 8 1 "$khz"
+    trace 513 3 2 "$khz"
+    trace 257 5 3 "$khz"
+    trace 257 5 3 "$khz" delay
+done

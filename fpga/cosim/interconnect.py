@@ -56,8 +56,11 @@ for direction, width, name in re.findall(
         else:
             logic = logic.replace("(" + name + ")", "(" + wire + ")")
 print(logic)
-queues = board[board.index("axi_id_queue read_ids"):board.index("hdlcd_axi #(")]
-print(queues.replace("sys_clk_100", "clk"))
+for name in ("read_ids", "write_ids"):
+    queue = re.search(r"axi_id_queue " + name + r" \(.*?\);", board, re.S)
+    if not queue:
+        raise ValueError(f"Missing {name} in board")
+    print(queue[0].replace("sys_clk_100", "clk"))
 print('`include "traffic.svh"\nendmodule')
 
 # The generated synchronous FIFO uses a single-clock dual-port RAM

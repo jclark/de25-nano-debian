@@ -15,6 +15,8 @@ proc mk {inst type} { add_component $inst ip/baseline_top/$inst.ip $type; load_c
 proc done {inst} { save_component; reload_component_footprint $inst }
 
 reload_component_footprint u_fabric_subsys
+add_interface hdmi_select conduit end
+set_interface_property hdmi_select EXPORT_OF u_fabric_subsys.hdmi_select
 foreach {csr bus} {ptp_ref_csr avalon hdlcd_csr axi4lite} {
     add_interface $csr $bus master
     set_interface_property $csr EXPORT_OF u_fabric_subsys.$csr

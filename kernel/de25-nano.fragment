@@ -8,6 +8,8 @@ CONFIG_DW_AXI_DMAC=m
 CONFIG_DRM=y
 CONFIG_DRM_HDLCD=y
 CONFIG_DRM_I2C_ADV7511=y
+# The HDMI pixel clock mux needs its PIO before modules load
+CONFIG_GPIO_ALTERA=y
 # Earlier cores still provide a simple-framebuffer node and need a console too
 CONFIG_FB_SIMPLE=y
 # Device tree overlays from user space (/sys/kernel/config/device-tree/overlays), for loading
