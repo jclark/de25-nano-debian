@@ -79,6 +79,13 @@ class Board:
         r = subprocess.run(['ssh', '-o', 'BatchMode=yes', self.host, cmd], input=data, capture_output=True)
         if r.returncode: sys.exit('on the board, "%s" failed: %s' % (cmd, r.stderr.decode().strip()))
         return r.stdout.decode().strip()
+    def wait_unplug(self):
+        # DRM polls every ten seconds. On a quick restart, "enabled" can
+        # still refer to the previous capture. Let it see the unplug first.
+        self.run('test -e /sys/firmware/devicetree/base/soc@0/hdlcd@20010400 || exit 0; '
+                 'for i in $(seq 1 15); do '
+                 'grep -qsx enabled /sys/class/drm/card*-HDMI-A-*/enabled || exit 0; '
+                 'sleep 1; done')
     def save(self):
         # DRM keeps fb0 across unplug. Wait for polling to enable the output again.
         self.run('for i in $(seq 1 20); do '
@@ -249,10 +256,14 @@ set_size(a.size)
 board = Board(a.board); setup(a.device); failed = False
 if a.mode == 'sweep' and board.run('test ! -e /sys/firmware/devicetree/base/soc@0/hdlcd@20010400 || echo hdlcd'):
     sys.exit('HDLCD uses the kernel driver. Set adi,clock-delay in the overlay for each test boot.')
+board.wait_unplug()
 with capture(a.device) as stream:
     board.save()
     load = None
     try:
+        # The MS2109 can still show its own pattern for over a second
+        # after DRM reports the output enabled on reconnect.
+        time.sleep(2)
         print('calibrating: finding test colours for the 24 data wires', flush=True)
         pics = pictures(calibrate(board, stream))
         if a.mode == 'check':
