@@ -3,7 +3,7 @@
 You need the board and its power supply,
 a microSD card of 4 GB or more with a card reader
 and an Ethernet connection to a network with DHCP.
-No build and no Altera software are needed.
+Nothing has to be built, and no software from Altera is needed.
 Keep the microSD card that came with the board aside and unchanged.
 Putting it back is how you return to Terasic's system.
 

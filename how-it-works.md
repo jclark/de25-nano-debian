@@ -112,7 +112,7 @@ Both hashes sit at fixed offsets.
 In a core image, the hash is at `+0x374` inside the IO section following the CMF section,
 whose size is stored at `0x408`.
 In the flash, it is at `+0x348` inside the HPIO section at `0x200000`.
-Terasic's factory flash has an IO section at that offset instead, so no core image built here can load on it.
+Terasic's factory flash has an IO section at that offset instead, so none of our core images can load on it.
 
 `de25-fpga` checks both hashes and considers a core compatible when either:
 
@@ -149,7 +149,7 @@ Package installs and upgrades only update what runs at boot where doing so is sa
 
 The flash belongs to the chip's Secure Device Manager (SDM), which configures the device at power-on.
 Whether the SoC gets direct access to the flash is controlled by the design in the flash.
-The HPS image built here hands the flash over to the SoC, exposing it to Linux as `/dev/mtd0`.
+Our HPS image hands the flash over to the SoC, exposing it to Linux as `/dev/mtd0`.
 Terasic's factory flash does not, so neither U-Boot's flash driver nor Linux can access it directly.
 However, the SDM exposes mailbox commands for reading, erasing and writing the flash, and U-Boot can issue them.
 That is how a board with the factory flash contents is updated without JTAG.
@@ -218,7 +218,7 @@ Devices connected to these buses may need external pull-up resistors.
 ### EMAC0's PTP clock from the FPGA
 
 EMAC0 is the SoC's first Ethernet MAC, connected to the board's Ethernet port.
-On images built here its network interface is named `end0`, though nothing in this mechanism depends on that name.
+On our images its network interface is named `end0`, though nothing in this mechanism depends on that name.
 
 EMAC0's PTP hardware clock (the PHC, `/dev/ptp0` with the base core)
 timestamps packets and is steered by `ptp4l` or `phc2sys`.
@@ -344,9 +344,9 @@ Settings in `/etc/default/de25-fan`:
 | Setting | Default | Meaning |
 |---|---|---|
 | `FAN_MIN_PWM` | 90 | Minimum fan drive out of 255, about 5,200 rpm |
-| `FAN_MIN_TEMP` | 64 | FPGA temperature in degrees C up to which the fan stays at minimum speed |
-| `FAN_FULL_TEMP` | 76 | Target FPGA temperature in degrees C for full fan speed. The AMC6821 only supports discrete slopes, so with these defaults full speed is reached at 74 degrees C. |
+| `FAN_MIN_TEMP` | 64 | FPGA temperature in °C up to which the fan stays at minimum speed |
+| `FAN_FULL_TEMP` | 76 | Target FPGA temperature in °C for full fan speed. The AMC6821 only supports discrete slopes, so with these defaults full speed is reached at 74 °C. |
 
 After editing `/etc/default/de25-fan`, either reboot or apply the change immediately with
 `sudo udevadm trigger --action=add --subsystem-match=hwmon`.
-With the defaults, on one idle board, the FPGA sits around 58 degrees C and the board sensor around 37 degrees C.
+With the defaults, on one idle board, the FPGA sits around 58 °C and the board sensor around 37 °C.

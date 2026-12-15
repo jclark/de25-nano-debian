@@ -33,37 +33,30 @@ under my supervision.
 
 ## What is in the image
 
-The boot loader is Terasic's U-Boot for the board,
-with extra configuration options including device tree overlay support,
-and a patch that enables reading and writing the board's QSPI flash.
-
-The secure firmware is Altera's TF-A v2.15 for Agilex 5,
-patched so Linux can select the FPGA clock as the Ethernet MACs' PTP reference.
-This is needed to clock the PHC from a 10 MHz reference.
-
-The kernel is a Linux 7.4 release candidate,
-with fixes and enhancements to the Ethernet driver's PTP support.
-Each release names its exact kernel version.
-
-The device tree is Altera's device tree for the board, ported to the mainline kernel,
-plus an overlay for the hardware added by the FPGA core image.
-
-User space is Debian 13 (trixie) from the Debian archive.
-
-The FPGA bitstream is built with Quartus Pro 26.3 from Altera's HPS-first reference design for the board.
-The example Nios V processor and two blocks of on-chip RAM are removed from the reference design.
-The additions include connections from the GPIO headers and fan controller to the SoC,
-a video block that drives the HDMI transmitter from a frame buffer
-and a clock controller that can generate the Ethernet PTP clock from a 10 MHz reference on a header pin.
-[fpga/README.md](fpga/README.md) lists all the changes.
-Following Altera's HPS boot first mode, the bitstream is split into two parts:
-the HPS image in the board's QSPI flash and the core image on the SD card.
-Multiple core images can be installed at once, with one selected to load at boot.
-
-The kernel, the HPS image, U-Boot and its boot script, the FPGA core image
-and the `de25-fpga` management tool are all packaged as `.deb` files.
-They are published in an APT archive on GitHub Pages ([apt/README.md](apt/README.md)),
-so a board can be kept up to date with `apt`.
+- Boot loader: Terasic's U-Boot for the board,
+  with extra configuration options including device tree overlay support,
+  and a patch that enables reading and writing the board's QSPI flash.
+- Secure firmware: Altera's TF-A v2.15 for Agilex 5,
+  patched so Linux can select the FPGA clock as the Ethernet MACs' PTP reference.
+  This is needed to clock the PHC from a 10 MHz reference.
+- Kernel: a Linux 7.4 release candidate,
+  with fixes and enhancements to the Ethernet driver's PTP support.
+- Device tree: Altera's device tree for the board, ported to the mainline kernel,
+  plus an overlay for the hardware added by the FPGA core image.
+- User space: Debian 13 (trixie) from the Debian archive.
+- FPGA bitstream: built with Quartus Pro 26.3 from Altera's HPS-first reference design for the board.
+  The example Nios V processor and two blocks of on-chip RAM are removed from the reference design.
+  The additions include connections from the GPIO headers and fan controller to the SoC,
+  a video block that drives the HDMI transmitter from a frame buffer
+  and a clock controller that can generate the Ethernet PTP clock from a 10 MHz reference on a header pin.
+  [fpga/README.md](fpga/README.md) lists all the changes.
+  Following Altera's HPS boot first mode, the bitstream is split into two parts:
+  the HPS image in the board's QSPI flash and the core image on the SD card.
+  Multiple core images can be installed at once, with one selected to load at boot.
+- Packages: the kernel, the HPS image, U-Boot and its boot script, the FPGA core image
+  and the `de25-fpga` management tool are all packaged as `.deb` files.
+  They are published in an APT archive on GitHub Pages ([apt/README.md](apt/README.md)),
+  so a board can be kept up to date with `apt`.
 
 Exact sources and versions are listed in [build.md](build.md) and the pages it links to.
 

@@ -22,7 +22,7 @@ Multiple core images can be installed on the card, with one selected to load.
 | | Stage 1 | Stage 2 |
 |---|---|---|
 | What you do | Write an SD card | Also select a core, which has the board's flash written once: one command on the board, a reboot and a power cycle |
-| The flash | Left at factory contents | Holds the HPS image built here; the core image lives on the card and is loaded at every boot |
+| The flash | Left at factory contents | Holds our HPS image; the core image lives on the card and is loaded at every boot |
 | What you need | Docker | Also Altera's Quartus Pro 26.3, free for this FPGA, installed on the build machine (38 GB) to build the FPGA design |
 | Debian, near-mainline kernel, serial console, Ethernet with its PTP clock | yes | yes |
 | PPS input and output, UART and I2C on the 40-pin headers | no | yes |

@@ -315,7 +315,7 @@ All registers are 32-bit read-only except `SEL`:
 | `0x10` | `EXPECT` | `100,000` |
 | `0x14` | `LOCKS` | Diagnostics for the last lock attempt since PLL reset release, frozen when re-asserted: bits 15:0 lock rising-edge count, bits 31:16 lock falling-edge count |
 | `0x18` | `RUN` | Diagnostics for the last attempt: longest continuous lock duration in `sys_clk_100` cycles, saturating at `0xffffff` |
-| `0x1C` | `FIRST` | Diagnostics for the last attempt: `sys_clk_100` cycles from reset release to first lock; about `0x2c00`, 114 us, on a board |
+| `0x1C` | `FIRST` | Diagnostics for the last attempt: `sys_clk_100` cycles from reset release to first lock; about `0x2c00`, 114 µs, on a board |
 
 The bridges between the SoC and these registers do not generate bus errors on unmapped reads.
 Reading `0x20010100` on an older core without this block is harmless:
@@ -344,7 +344,7 @@ so `de25-fpga` can identify the running core.
 ### The video block when the memory is busy
 
 The video block streams roughly 500 MB/s from system RAM shared with the CPU.
-It buffers 4096 words, or 220 microseconds of video, in a FIFO to absorb memory latency.
+It buffers 4096 words, or 220 µs of video, in a FIFO to absorb memory latency.
 If the FIFO runs dry, missing 8-pixel words are output as black and discarded when they arrive late.
 Normal video resumes at the right screen position as soon as memory catches up, within the same frame.
 Prior to base 0.6, the remainder of the frame stayed black.
@@ -353,7 +353,7 @@ With the SoC's reset defaults, underflow only occurred under very heavy CPU memo
 On one board it happened in 14 of 1810 frames during `sort -S 400M` on 30 million numbers
 and in 181 of 1217 frames with three processes continuously copying 48 MB blocks.
 It never occurred while compressing across four cores, writing to the SD card, reading files or scrolling the console.
-In all cases the memory port kept responding, with a maximum gap between words under 35 microseconds.
+In all cases the memory port kept responding, with a maximum gap between words under 35 µs.
 The issue was sustained bandwidth rather than a stall, so a deeper FIFO would not eliminate it.
 
 Raising the video port's QoS priority was also tested without resolving it.
