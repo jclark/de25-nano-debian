@@ -20,6 +20,8 @@ refuse() { what=$1; pat=$2; shift 2; if "$@" > "$t/out" 2>&1; then bad "$what (i
 # The scratch repository: apt/ and the archive's public key, with git history.
 r=$t/repo; mkdir -p "$r/packages" "$r/sdimage"
 cp -r "$here/apt" "$r/"; cp -r "$here/packages/archive-keyring" "$r/packages/"; cp "$here/sdimage/Dockerfile" "$r/sdimage/"
+# The tests make up their own releases: start from an empty list, whatever this repository lists.
+sed -i '/^[^#]/d' "$r/apt/packages"
 export GNUPGHOME=$t/gpg; mkdir -m 700 "$GNUPGHOME"
 gpg --batch -q --passphrase '' --quick-gen-key "apt/test.sh key" ed25519 sign 1d 2>/dev/null
 gpg --batch --armor --export > "$r/packages/archive-keyring/de25-nano-archive.asc"
