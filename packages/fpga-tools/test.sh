@@ -332,7 +332,7 @@ old() {  # old SETTING|- OVERLAY(yes|no) RESULT(yes|no): the card as 0.3.1 left 
 }
 no_old() { [ ! -e "$fat/eth0-clock.txt" ] && [ ! -e "$t/boot/dtbo/eth0-fpga-clock.dtbo" ] && [ ! -e "$fat/eth0-clock-result.txt" ]; }
 old jp2-1 yes yes
-expect "(a setting made as eth0-clock" "status: a setting under the old name" -- fpga status
+expect "still has an eth0-clock setting" "status: a setting under the old name" -- fpga status
 refuse "set: refused while the card has another U-Boot" -- fpga set emac0-clock board
 mkdir "$fat/boot.scr.new"
 refuse "a U-Boot upgrade that cannot write the card fails" -- fpga hook u-boot
@@ -341,7 +341,7 @@ refuse "a U-Boot upgrade that cannot write the card fails" -- fpga hook u-boot
     bad "after a failed write, the setting is not there under both names"
 ok "and leaves the setting under both names, for whichever boot script is on the card"
 rm -r "$fat/boot.scr.new"
-expect "is now emac0-clock" "the U-Boot upgrade then takes the setting over" -- fpga hook u-boot
+expect "has been renamed emac0-clock" "the U-Boot upgrade then takes the setting over" -- fpga hook u-boot
 [ "$(cat "$fat/emac0-clock.txt")" = "emac0_clock=jp2-1" ] && cmp -s "$lib/emac0-fpga-clock.dtbo" "$ov" && no_old &&
     card_is_uboot || bad "the setting, its overlay or U-Boot is not in place, or the old names are left"
 ok "and the setting, its overlay and U-Boot are in place, the old names gone"

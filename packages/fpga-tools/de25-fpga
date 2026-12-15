@@ -39,8 +39,8 @@
 #   /boot/dtbo/fpga.dtbo              the selected core's overlay, where the boot menu finds it
 #   /dev/mtd0                         the flash, when the chip has handed it to the SoC
 #
-# EMAC0 is the SoC's first Ethernet MAC, the one the board's Ethernet port is on. Nothing here
-# depends on what its network interface is called (end0 on a card from the image).
+# EMAC0 is the SoC's first Ethernet MAC. The board's Ethernet port is connected to it.
+# Nothing here depends on the name of its network interface (end0 on a card from the image).
 #
 # A core image loads only on an HPS image with the same HPS IO hash: the chip compares the
 # hash in the core's IO section with the one in the HPS image in the flash, and a core that it
@@ -410,7 +410,7 @@ emac0_take_over_finish() {
     menu_update
     rm -f "$old_txt"
     sync
-    [ "$had" = no ] || echo "de25-fpga: the EMAC0 PTP clock setting made as eth0-clock is now emac0-clock."
+    [ "$had" = no ] || echo "de25-fpga: the eth0-clock setting has been renamed emac0-clock."
 }
 emac0_status() {
     set_to=$(emac0_setting)
@@ -458,8 +458,8 @@ emac0_status() {
     *) ;;
     esac
     if [ -f "$old_txt" ]; then
-        echo "  (a setting made as eth0-clock, release 0.3.1's name, is still on the card: its move to"
-        echo "   emac0-clock with the new U-Boot is not finished. Run: $(uboot_redo))"
+        echo "  (The card still has an eth0-clock setting, which has not yet been renamed emac0-clock."
+        echo "   To finish the upgrade, run: $(uboot_redo))"
     fi
 }
 
@@ -748,7 +748,7 @@ set)
     # The boot script on the card must be one that reads emac0-clock.txt (from de25-nano-u-boot
     # 0.8 on; the script is text).
     if [ "$arg" != internal ] && ! card_reads_emac0; then
-        fail "the boot script on the SD card does not read this setting (it needs de25-nano-u-boot 0.8 or later): first run $(uboot_redo)"
+        fail "the boot script on the SD card is older than de25-nano-u-boot 0.8 and does not read this setting. First run: $(uboot_redo)"
     fi
     # In an order that, if it stops part-way, never leaves Linux told to take the FPGA's clock
     # while the boot script does not have the core make it: the overlays go first and the
