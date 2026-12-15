@@ -14,7 +14,7 @@ The Ethernet PTP hardware clock (PHC) can timestamp a pulse-per-second (PPS) sig
 This allows the DE25-Nano to run as a PTP grandmaster with [SatPulse](https://satpulse.net/)
 or as an NTP server with chrony using a PHC refclock with `extpps`.
 The PHC can also be driven from a 10 MHz reference on a header pin,
-which is particularly useful for holdover.
+which is useful in particular for holdover.
 See "EMAC0's PTP clock from the FPGA" in [how-it-works.md](how-it-works.md#emac0s-ptp-clock-from-the-fpga) for details.
 
 - [install.md](install.md): install the released SD card image and keep the board updated,
