@@ -464,7 +464,7 @@
 +# them there (Quartus fails a design that cannot) and fpga/build.sh checks the fit did. A PLL
 +# fed from the fabric does not work at every site: at IOPLL_X106_Y2_N346, where a derived
 +# design's fit once put EMAC0's PTP clock PLL, it never locked, on a pin or on the board clock,
-+# held in reset until asked or released from the start, with no warning from Quartus (derby,
++# held in reset until asked or released from the start, with no warning from Quartus (seen on a board,
 +# 7 December 2026). A clock from the fabric enters the periphery only at the die's left and right
 +# edges: a PLL fed from the fabric belongs in an edge block (X121_Y31, X121_Y6, X1_Y3), not a middle
 +# one (X106_Y2, X106_Y53), which works only from a dedicated pin of its own block.

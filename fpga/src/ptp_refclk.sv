@@ -121,7 +121,7 @@ module ptp_refclk #(
     logic [2:0]    sel = '0;                             // what was asked for, 0 for nothing
     logic [2:0]    want = '0;                            // the reference being tried
     // The PLL's reference: no reset. From configuration on it is the board's clock, so that the
-    // PLL, held in reset, has a running reference from the start: on derby a PLL whose
+    // PLL, held in reset, has a running reference from the start: on a board a PLL whose
     // reference was a constant until U-Boot asked never locked (7 December 2026).
     logic [2:0]    mux = BOARD;
     logic [1:0]    pin_res = PIN_NONE;

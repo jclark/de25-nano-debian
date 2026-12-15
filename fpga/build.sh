@@ -118,8 +118,8 @@ if [ -z "$applied" ]; then
         fail "the sources have changed since $design was prepared: delete $work"
 fi
 
-# 2. Compile. Altera's Makefile generates the Platform Designer output, builds the firmware of
-# the design's self-test processor, and runs synthesis, fitter, timing analysis and assembler.
+# 2. Compile. Altera's Makefile generates the Platform Designer output and runs synthesis,
+# fitter, timing analysis and assembler.
 # It stops with an error if timing is not met. It does not notice later source changes; the
 # check above does.
 (cd "$design" && "$q" make build)
