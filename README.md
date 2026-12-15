@@ -1,65 +1,73 @@
 # Debian on the Terasic DE25-Nano
 
-This repository provides a Debian 13 card image for the
-[Terasic DE25-Nano](https://www.terasic.com.tw/) (Altera Agilex 5 SoC FPGA), and everything
-needed to build it from source. With it the board's hardware works under Linux: Ethernet
-with its PTP clock, the fan controller, HDMI, and a UART, I2C and PPS signals on the
-40-pin GPIO headers. What is not Debian's comes as Debian packages, so a running board is
-updated by installing newer ones, and other FPGA designs can be built on the one here and
-installed beside it.
+This repository provides a Debian 13 SD card image for the [Terasic DE25-Nano](https://www.terasic.com.tw/),
+which uses an Altera Agilex 5 SoC FPGA,
+along with everything needed to build it from source.
+Under Linux it supports Ethernet with its PTP clock, fan control, HDMI output
+and UART, I2C and PPS signals on the 40-pin GPIO headers.
+Everything specific to the board is distributed as Debian packages.
+A running system can be updated with `apt`,
+and custom FPGA designs can be built on top of the base design and installed alongside it.
 
-The motivating use is precise timing. The board's Ethernet PTP clock (PHC) can timestamp a
-pulse-per-second (PPS) signal in hardware, so the DE25-Nano can serve as a PTP grandmaster
-with [SatPulse](https://satpulse.net/), or as an NTP server with chrony using a PHC refclock
-with `extpps`.
-The PHC can also be clocked from a 10 MHz reference on a header pin, which is useful in
-particular for holdover ([how-it-works.md](how-it-works.md), "EMAC0's PTP clock from the FPGA").
+The main motivation is precise timing.
+The Ethernet PTP hardware clock (PHC) can timestamp a pulse-per-second (PPS) signal in hardware.
+This allows the DE25-Nano to run as a PTP grandmaster with [SatPulse](https://satpulse.net/)
+or as an NTP server with chrony using a PHC refclock with `extpps`.
+The PHC can also be driven from a 10 MHz reference on a header pin,
+which is particularly useful for holdover.
+See "EMAC0's PTP clock from the FPGA" in [how-it-works.md](how-it-works.md#emac0s-ptp-clock-from-the-fpga) for details.
 
-There are two ways to use it:
+- [install.md](install.md): install the released SD card image and keep the board updated,
+  without building anything.
+- [build.md](build.md): build the packages and SD card image from source.
+- [how-it-works.md](how-it-works.md): how the boot sequence works,
+  what hardware support the FPGA provides
+  and how the flash and card are kept in step.
 
-- **[install.md](install.md)**: install the released card image on a board, and update it
-  later. Nothing has to be built.
-- **[build.md](build.md)**: build everything from source.
+To build your own FPGA design on top of this one,
+see "Building on this design" in [fpga/README.md](fpga/README.md#building-on-this-design).
 
-**[how-it-works.md](how-it-works.md)** explains the parts specific to this repository: the
-boot arrangement, how the flash and the card are kept in step, and the hardware support
-provided through the FPGA. To build your own FPGA design on this one, see "Building on this
-design" in [fpga/README.md](fpga/README.md).
-
-The bring-up, and this repository documenting it, were done using AI assistance (mostly a
-mixture of Claude Fable 5.2 and Opus 5.5) under my supervision.
+The bring-up and this repository were done with AI assistance,
+mostly a mixture of Claude Fable 5.2 and Opus 5.5,
+under my supervision.
 
 ## What is in the image
 
-- **Boot loader:** Terasic's U-Boot for the board, built with some additional configuration
-  options and some patches, the most significant of which allows it to write the board's
-  flash.
-- **Secure firmware:** Altera's TF-A (v2.15) for Agilex 5, with one patch, which lets Linux
-  choose the clock that the Ethernet MACs' PTP clocks count.
-- **Kernel:** a release candidate of Linux 7.4 (each release names its exact version), with
-  changes to the Ethernet driver's PTP support.
-- **Device tree:** Altera's device tree for the board, ported to the mainline kernel, and an
-  overlay for what the FPGA's core image adds.
-- **User space:** Debian 13 (trixie) from the Debian archive.
-- **FPGA bitstream:** built with Quartus Pro 26.3 from
-  - Altera's HPS-first reference design for the board;
-  - a custom video block, which drives the HDMI transmitter from a frame buffer;
-  - a clock controller, which can make the Ethernet PTP clock from a 10 MHz reference on a
-    header pin;
-  - connections from the GPIO headers and the fan controller to the SoC.
+The boot loader is Terasic's U-Boot for the board,
+with extra configuration options including device tree overlay support,
+and a patch that enables reading and writing the board's QSPI flash.
 
-  It is in two parts, as Altera's HPS boot first mode has it: the HPS image, in the board's
-  flash, and the core image, on the card. Several core images can be installed, and one is
-  selected to load at boot.
-- **Packages:** the boot chain (the HPS image, U-Boot and its script), the core image, and
-  the command that manages them, `de25-fpga`, are Debian packages, as the
-  kernel is. An APT archive on GitHub Pages ([apt/README.md](apt/README.md)) has the
-  current version of each, so a board is kept up to date with `apt`.
+The secure firmware is Altera's TF-A v2.15 for Agilex 5,
+patched so Linux can select the FPGA clock as the Ethernet MACs' PTP reference.
+This is needed to clock the PHC from a 10 MHz reference.
 
-The sources and their exact versions are in [build.md](build.md) and the pages it links to.
+The kernel is a Linux 7.4 release candidate,
+with fixes and enhancements to the Ethernet driver's PTP support.
+Each release names its exact kernel version.
+
+The device tree is Altera's device tree for the board, ported to the mainline kernel,
+plus an overlay for the hardware added by the FPGA core image.
+
+User space is Debian 13 (trixie) from the Debian archive.
+
+The FPGA bitstream is built with Quartus Pro 26.3 from Altera's HPS-first reference design for the board.
+The example Nios V processor and two blocks of on-chip RAM are removed from the reference design.
+The additions include connections from the GPIO headers and fan controller to the SoC,
+a video block that drives the HDMI transmitter from a frame buffer
+and a clock controller that can generate the Ethernet PTP clock from a 10 MHz reference on a header pin.
+[fpga/README.md](fpga/README.md) lists all the changes.
+Following Altera's HPS boot first mode, the bitstream is split into two parts:
+the HPS image in the board's QSPI flash and the core image on the SD card.
+Multiple core images can be installed at once, with one selected to load at boot.
+
+The kernel, the HPS image, U-Boot and its boot script, the FPGA core image
+and the `de25-fpga` management tool are all packaged as `.deb` files.
+They are published in an APT archive on GitHub Pages ([apt/README.md](apt/README.md)),
+so a board can be kept up to date with `apt`.
+
+Exact sources and versions are listed in [build.md](build.md) and the pages it links to.
 
 ## Licence
 
-The files written for this repository are under the MIT licence ([LICENSE](LICENSE)), except
-where a file says otherwise. `fpga/top-level.patch` is a change to files of Altera's design,
-which is also MIT-licensed.
+Files written for this repository are under the MIT licence ([LICENSE](LICENSE)) unless noted otherwise.
+`fpga/top-level.patch` modifies files from Altera's reference design, which is also MIT-licensed.
