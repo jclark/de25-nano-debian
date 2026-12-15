@@ -107,7 +107,7 @@
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +197,95 @@
+@@ -157,6 +197,96 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -136,7 +136,8 @@
 +    wire [3:0]   ptp_ref_csr_byteenable;
 +    wire         emac1_mdo, emac1_mdoe;
 +    wire         hdmi_pix_clk, hdmi_pll_locked, hdmi_ready;
-+    wire         hdmi_fast, hdmi_slow, hdmi_select;
++    wire         hdmi_fast, hdmi_slow;
++    tri0         hdmi_select; // Fast until Linux sets the PIO direction.
 +    wire         video_reset_n;
 +    wire         hdmi_dbg_bad;
 +    // The FPGA-to-HPS bridge. The SoC settings have it switched on, and Altera's example had a
@@ -203,7 +204,7 @@
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -172,6 +301,20 @@
+@@ -172,6 +302,20 @@
          // HPS reset to the fabric
          .h2f_warm_reset_handshake_reset_req   (h2f_warm_reset_handshake_reset_req),
          .h2f_warm_reset_handshake_reset_ack   (h2f_warm_reset_handshake_reset_ack),
@@ -224,7 +225,7 @@
          // HPS EMIF interface
          .emif_hps_emif_mem_0_mem_cs           (emif_hps_emif_mem_0_mem_cs),
          .emif_hps_emif_mem_0_mem_ca           (emif_hps_emif_mem_0_mem_ca),
-@@ -228,16 +371,432 @@
+@@ -228,16 +372,432 @@
          .hps_io_gpio41                        (hps_gpio1_io19),
          //
          // Interrupts

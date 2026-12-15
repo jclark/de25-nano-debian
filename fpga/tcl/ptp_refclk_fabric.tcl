@@ -49,12 +49,15 @@ set_connection_parameter_value u_peripherals_mm_bridge.m0/u_hdlcd_bridge.s0 base
 add_interface hdlcd_csr axi4lite master
 set_interface_property hdlcd_csr EXPORT_OF u_hdlcd_bridge.m0
 
-# One internal output with data register readback for gpio-mux-clock.
+# One internal output for gpio-mux-clock. Only Bidir implements the
+# direction register. With Output, reading GPIO debugfs makes Linux
+# see an input and reject all subsequent writes to the clock select.
 # Immediately after the PTP registers, before the HDLCD window.
 add_component u_hdmi_select ip/fabric_subsys/hdmi_select.ip altera_avalon_pio
 load_component u_hdmi_select
 setp width 1
-setp direction Output
+setp direction Bidir
+setp generateIRQ false
 setp resetValue 0
 save_component
 reload_component_footprint u_hdmi_select

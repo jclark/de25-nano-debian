@@ -327,6 +327,12 @@ chooses between two outputs of the HDMI PLL. A zero selects 148.5 MHz
 (the reset value) and a one selects 74.25 MHz. See the
 [mode list and rate limits](../plan/hdlcd.md#stage-4-two-pixel-clocks).
 
+Base 0.14 uses the bidirectional PIO variant so that Linux can read
+back the direction at offset 4. The internal signal defaults low until
+Linux sets the direction to output. On 0.13 the output-only variant
+returned zero at offset 4. Reading GPIO debugfs made Linux cache the
+line as an input and refuse subsequent clock selections.
+
 The PLL stays locked during a change. The 100 MHz sequencer in
 [`hdmi_clock.sv`](src/hdmi_clock.sv) waits for the old gate to close before
 requesting the new one. Each request passes through two synchroniser stages
@@ -607,7 +613,17 @@ the controller displays the old buffer for another frame. The test stands
 in for DRM's event queue. See the [protocol verification note](../plan/hdlcd-lean.md)
 for the implications for buffer reuse.
 
-After Quartus generates the design, run `fpga/cosim/run.sh` with the
+After Quartus generates the design, check the PIO's reset and both
+registers with Icarus Verilog. From the repository root run
+
+```
+pio=work/fpga/base/agilex5-ed-hps-baseline/terasic-de25-nano-devkit/baseline-a55/ip/fabric_subsys/hdmi_select
+mkdir -p work/sim
+iverilog -g2012 -s tb_hdmi_pio -o work/sim/hdmi-pio tools/hdlcd-driver/pio.sv "$pio"/synth/*.v "$pio"/altera*/synth/*.v
+vvp work/sim/hdmi-pio
+```
+
+Run `fpga/cosim/run.sh` with the
 applied design directory as its optional first argument. It defaults to
 the base build. Python 3 and Verilator 5 exercise the generated AXI
 bridges, arbiter, reset circuitry and both ID queues with simulated CPU,
