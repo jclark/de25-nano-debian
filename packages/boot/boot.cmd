@@ -230,8 +230,11 @@ fi
 # clock from (emac0_clock=board, or a pin: jp1-1, jp1-3, jp2-1, jp2-3), and an overlay in
 # /boot/dtbo that tells Linux to take EMAC0's PTP clock from the FPGA, which the boot menu
 # applies with the core's overlay. Here the core is asked, once, to make EMAC0's 400 MHz from
-# that reference. A pin must pass a check first (10 MHz, and the PLL locks on it); if it fails, the
-# core uses the board clock instead, so that the clock Linux is told about is always there.
+# that reference. A pin must pass a check first (10 MHz, and the PLL locks on it).
+# If the pin fails, the core makes the clock from the board clock instead.
+# If the PLL cannot lock on the board clock either, the core makes no clock.
+# Linux still uses the FPGA's clock input, so the PHC runs at the wrong rate.
+# This script prints a warning on the console.
 # The outcome goes to the console and to emac0-clock-result.txt beside this script (written only
 # when it changes), for "de25-fpga status":
 #   emac0_clock_result=<state> <source> <pin> <pin result> [<count>]
