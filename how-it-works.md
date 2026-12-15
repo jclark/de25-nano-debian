@@ -218,8 +218,8 @@ EMAC0's PTP hardware clock (the PHC, `/dev/ptp0` with the base core: the clock `
 EMAC0's own, made in the SoC from the board's 25 MHz crystal, and nothing in this section
 changes it until you ask.
 
-As an advanced feature, the FPGA can make that clock instead, from a 10 MHz reference (a
-GNSS-disciplined oscillator, say) on pin 1 or 3 of either header, or from the board clock.
+The FPGA can make that clock instead, which is useful in particular for holdover: from a
+10 MHz reference on pin 1 or 3 of either header, or from the board clock.
 The pins take 3.3 V logic, a square wave; pins 2 and 4 are driven low as returns beside them,
 for a twisted pair or a small board's ground. The inputs have weak pull-ups and are never
 driven. It needs a core built on `de25-nano-core-base` 0.6 or later (the base core is one).

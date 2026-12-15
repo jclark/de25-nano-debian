@@ -203,8 +203,7 @@ places, and a derived design's files take the place of the base's.
 
 ### EMAC0's PTP clock from the FPGA
 
-An advanced feature, off by default: without it EMAC0 uses its own PTP clock and the base core
-does nothing here. [how-it-works.md](../how-it-works.md) has the user's view.
+Off by default: without it EMAC0 uses its own PTP clock and the base core does nothing here. [how-it-works.md](../how-it-works.md) has the user's view.
 
 The SoC settings offer the MACs a PTP reference clock from the FPGA (`FPGA_EMAC_PTP_clk_en`,
 since HPS image 0.3). One bit chooses between it and the clock manager's for all three MACs:

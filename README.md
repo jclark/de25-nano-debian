@@ -12,8 +12,8 @@ The motivating use is precise timing. The board's Ethernet PTP clock (PHC) can t
 pulse-per-second (PPS) signal in hardware, so the DE25-Nano can serve as a PTP grandmaster
 with [SatPulse](https://satpulse.net/), or as an NTP server with chrony using a PHC refclock
 with `extpps`.
-As an advanced feature, the PHC can also be clocked from a 10 MHz reference on a header pin
-([how-it-works.md](how-it-works.md), "EMAC0's PTP clock from the FPGA").
+The PHC can also be clocked from a 10 MHz reference on a header pin, which is useful in
+particular for holdover ([how-it-works.md](how-it-works.md), "EMAC0's PTP clock from the FPGA").
 
 There are two ways to use it:
 
@@ -26,22 +26,26 @@ boot arrangement, how the flash and the card are kept in step, and the hardware 
 provided through the FPGA. To build your own FPGA design on this one, see "Building on this
 design" in [fpga/README.md](fpga/README.md).
 
-The bring-up, and this repository documenting it, were done using Claude Fable 5.2 under my
-supervision.
+The bring-up, and this repository documenting it, were done using AI assistance (mostly a
+mixture of Claude Fable 5.2 and Opus 5.5) under my supervision.
 
 ## What is in the image
 
 - **Boot loader:** Terasic's U-Boot for the board, built with some additional configuration
   options and some patches, the most significant of which allows it to write the board's
   flash.
-- **Secure firmware:** Altera's TF-A (v2.15) for Agilex 5.
-- **Kernel:** Linux 7.4-rc5 with Ethernet driver fixes.
+- **Secure firmware:** Altera's TF-A (v2.15) for Agilex 5, with one patch, which lets Linux
+  choose the clock that the Ethernet MACs' PTP clocks count.
+- **Kernel:** a release candidate of Linux 7.4 (each release names its exact version), with
+  changes to the Ethernet driver's PTP support.
 - **Device tree:** Altera's device tree for the board, ported to the mainline kernel, and an
   overlay for what the FPGA's core image adds.
 - **User space:** Debian 13 (trixie) from the Debian archive.
 - **FPGA bitstream:** built with Quartus Pro 26.3 from
   - Altera's HPS-first reference design for the board;
   - a custom video block, which drives the HDMI transmitter from a frame buffer;
+  - a clock controller, which can make the Ethernet PTP clock from a 10 MHz reference on a
+    header pin;
   - connections from the GPIO headers and the fan controller to the SoC.
 
   It is in two parts, as Altera's HPS boot first mode has it: the HPS image, in the board's
@@ -53,16 +57,6 @@ supervision.
   current version of each, so a board is kept up to date with `apt`.
 
 The sources and their exact versions are in [build.md](build.md) and the pages it links to.
-
-## Known limits
-
-- HDMI is 1920x1080 at 60 Hz only, with no monitor detection and no frame interrupt. One KVM
-  device refused the signal; a monitor and another capture device accept it.
-- The board stores no Ethernet address. The first boot of a card makes one up and keeps it, so
-  the address belongs to the card, not the board.
-- U-Boot is Terasic's and TF-A is Altera's, and neither is mainline. The SPL in a board's
-  factory flash was built from the same U-Boot source, which is why this U-Boot works on a
-  factory board.
 
 ## Licence
 

@@ -15,7 +15,7 @@ at `IOPLL_X106_Y53`, fed from `CLOCK1_50` (pin `V16`, bank 6C's `PLLREFCLK2`).
   system clock from `V16`, the base uses up the only PLL that JP1 pin 1 can feed directly
   (pin 1 is bank 6C's `PLLREFCLK1`; test compiles found that pin 3 reaches no PLL).
 - So today a 10 MHz on JP1 pin 1 (a timing board's SMA input, where an external reference such
-  as a rubidium or GNSS-disciplined oscillator goes) reaches a PLL only through a clock mux in
+  as a rubidium goes) reaches a PLL only through a clock mux in
   the fabric. That works at the die's edge PLL sites (see "PLL sites" below), but adds routing
   jitter to what is the best reference.
 - With the system PLL moved, `IOPLL_X106_Y53` is free, and a setting that names JP1 pin 1 (such

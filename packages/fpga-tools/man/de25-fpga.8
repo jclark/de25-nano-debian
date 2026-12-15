@@ -228,9 +228,9 @@ nothing here changes that until
 .B set emac0-clock
 is given another value.
 .PP
-As an advanced feature, the FPGA can make that clock instead: from a 10 MHz reference (a
-GNSS-disciplined oscillator, say) on pin 1 or 3 of either header, 3.3 V logic, a square
-wave; or from the board clock.
+The FPGA can make that clock instead, which is useful in particular for holdover: from a
+10 MHz reference on pin 1 or 3 of either header, 3.3 V logic, a square wave; or from the
+board clock.
 Pins 2 and 4 of each header are driven low, a return beside each input.
 It needs a core built on de25-nano-core-base 0.6 or later.
 .PP
