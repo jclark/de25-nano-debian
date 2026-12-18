@@ -130,8 +130,13 @@ Check the result:
 - `out/u-boot/u-boot.itb` is about 1 MB and `out/u-boot/u-boot-spl-dtb.hex` about 0.7 MB.
 - The script itself checks that `CONFIG_OF_LIBFDT_OVERLAY`, `CONFIG_OF_BOARD_SETUP`,
   `CONFIG_OF_SYSTEM_SETUP`, `CONFIG_LED_SW_BLINK`, `CONFIG_CMD_LED` and `CONFIG_CMD_HASH` are in the final configuration.
-- On the board, U-Boot's first line on the serial console shows the build date of this build:
-  `U-Boot 2025.01-gd0f8813fd6bf-dirty (<date>)`; "dirty" because of the patch.
+- On the board, U-Boot's first line on the serial console is
+  `U-Boot 2025.01-gd0f8813fd6bf-dirty (Jun 27 2025 - 01:40:35 +0000)`; "dirty" because of the
+  patches. The date is that of Terasic's commit, the same for every build: the build sets
+  `SOURCE_DATE_EPOCH` to it, so that the same source gives the same SPL, and the script
+  replaces `out/u-boot/u-boot-spl-dtb.hex` only when it has changed, so that a change to
+  U-Boot alone does not make the FPGA design again. Which U-Boot is on the card:
+  `de25-fpga status`.
 
 ## How U-Boot boots the card
 

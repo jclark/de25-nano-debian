@@ -43,8 +43,13 @@ git -C "$work/u-boot-socfpga" clean -fdq
 git -C "$work/u-boot-socfpga" apply "$top/u-boot/qspi-flash.patch"
 git -C "$work/u-boot-socfpga" apply "$top/u-boot/phy-address.patch"
 
+# The build date U-Boot and its SPL carry: that of Terasic's commit, not the time of the
+# build, so that the SPL changes only when its source or configuration does, and a change to
+# U-Boot alone does not make the FPGA design again (below).
+date=$(git -C "$work/u-boot-socfpga" log -1 --format=%ct)
+
 docker build -q -t de25-nano-uboot "$top/u-boot" >/dev/null
-docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SOURCE_DATE_EPOCH="$date" \
     -v "$top":"$top" -w "$work" de25-nano-uboot sh -euc '
     jobs=$(nproc)
     # TF-A first: U-Boot packs its bl31.bin into u-boot.itb. The console of the board is
@@ -58,7 +63,11 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
     make olddefconfig
     make -j"$jobs"
 '
-cp "$work/u-boot-socfpga/u-boot.itb" "$work/u-boot-socfpga/spl/u-boot-spl-dtb.hex" "$out/"
+cp "$work/u-boot-socfpga/u-boot.itb" "$out/"
+# The SPL goes into the HPS image (Task F): replaced only when it has changed, so that its date
+# tells the Makefile whether the FPGA design has to be made again.
+spl=$work/u-boot-socfpga/spl/u-boot-spl-dtb.hex
+cmp -s "$spl" "$out/u-boot-spl-dtb.hex" || cp "$spl" "$out/"
 for opt in CONFIG_OF_LIBFDT_OVERLAY CONFIG_OF_BOARD_SETUP CONFIG_OF_SYSTEM_SETUP CONFIG_LED_SW_BLINK CONFIG_CMD_LED CONFIG_CMD_HASH; do
     grep -q "^$opt=y" "$work/u-boot-socfpga/.config" || {
         echo "u-boot/build.sh: the config fragment did not take effect ($opt)" >&2; exit 1; }

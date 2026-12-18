@@ -151,6 +151,7 @@ Each task logs a line when it starts and finishes and saves its full output unde
 | Target | What it does |
 |---|---|
 | `make u-boot`, `make kernel`, `make fpga`, `make packages`, `make image` | Build one task and any out-of-date prerequisites |
+| `make tools-package`, `make u-boot-package`, `make keyring-package`, `make kernel-package`, `make hps-image-package`, `make core-package` | Build one package in `out/packages/`, and only what it is made from: `make u-boot-package` needs U-Boot alone, not the kernel or the FPGA design |
 | `make test` | Build the image and run [the QEMU test](sdimage/README.md#testing-the-image-without-a-board), verifying everything from the kernel upwards. Boot firmware and board hardware can only be tested on a board. |
 | `make example` | Build the example FPGA design on top of the base design |
 | `make upgrade-test` | Test upgrading a release 0.2 card to the current packages in a chroot across six scenarios ([sdimage/README.md](sdimage/README.md#testing-an-upgrade-of-an-earlier-card)) |
@@ -162,6 +163,9 @@ First, the kernel source tracks a moving branch:
 each run checks the remote branch head and rebuilds the kernel when it has moved.
 Second, Altera's FPGA Makefile does not detect modified source files.
 Whenever anything under `fpga/` changes, the top-level Makefile deletes the FPGA build tree and rebuilds from scratch.
+A change to U-Boot alone does not rebuild the FPGA design: U-Boot carries the date of Terasic's commit,
+not the time of the build, and the SPL in `out/u-boot/` is replaced only when its contents change.
+A kernel built by running `kernel/build.sh` directly is not built again by `make`.
 To force any task to rebuild, remove its output directory, for example `rm -rf out/kernel`.
 
 You can also run the task scripts directly.
@@ -172,7 +176,7 @@ Tasks P and I run last, in order:
 u-boot/build.sh     # Task B, a few minutes
 kernel/build.sh     # Task K, about six minutes on a 24-thread machine
 fpga/build.sh       # Task F, about ten minutes
-packages/build.sh   # Task P, seconds
+packages/build.sh   # Task P, seconds; packages/build.sh u-boot for that package alone
 sdimage/build.sh    # Task I, five to ten minutes
 ```
 

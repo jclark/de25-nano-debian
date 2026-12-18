@@ -59,6 +59,9 @@ else
     echo "kernel/build.sh: work/linux is not the clone of $LINUX_REPO $LINUX_BRANCH as this script fetched it: building it as it is"
 fi
 git -C "$work/linux" log -1 --format='kernel source: %h %s'
+# For the Makefile: the commit of the branch this script last fetched (work/kernel-head), so
+# that a build run by hand is not made again by "make".
+[ ! -f "$fetched" ] || cp "$fetched" "$work/kernel-head"
 
 # The time of the source's last commit (UTC, to the minute) goes into the kernel's release
 # name, before the commit id that the kernel build adds:
@@ -156,4 +159,5 @@ for s in __symbols__ cdns,qspi-nor jedec,spi-nor fixed-partitions; do
     grep -q -a -F "$s" "$work/board.dtb" ||
         { echo "kernel/build.sh: the board's device tree has no $s (see the comment above this check)" >&2; exit 1; }
 done
+touch "$out/.built"
 ls -l "$out"

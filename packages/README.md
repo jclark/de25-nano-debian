@@ -180,9 +180,12 @@ The procedure, for a release of U-Boot alone (a release with an image is the sam
 
 ```
 packages/build.sh
+packages/build.sh u-boot kernel     # only the packages named
 ```
 
-Seconds. Check the result:
+Seconds. With names (`tools`, `u-boot`, `keyring`, `kernel`, `hps-image`, `core`) only
+those packages are made; `make u-boot-package` and the like do the same through the Makefile,
+building first only what that package is made from. Check the result:
 
 - `dpkg-deb -I` and `dpkg-deb -c` on each file in `out/packages/`.
 - `packages/fpga-tools/test.sh` ends with `all 120 tests passed`. Run it after any change to
