@@ -1,0 +1,100 @@
+diff --git a/arch/arm/mach-socfpga/Makefile b/arch/arm/mach-socfpga/Makefile
+index 6c597717..ca87b540 100644
+--- a/arch/arm/mach-socfpga/Makefile
++++ b/arch/arm/mach-socfpga/Makefile
+@@ -194,6 +194,8 @@ endif
+ else
+ obj-$(CONFIG_SPL_ATF) += secure_reg_helper.o
+ obj-$(CONFIG_SPL_ATF) += smc_api.o
++# The Ethernet PHY's address, given to Linux as found (ft_system_setup)
++obj-$(CONFIG_OF_SYSTEM_SETUP) += phy_address.o
+ endif
+ 
+ ifdef CONFIG_SOCFPGA_RSU_MULTIBOOT
+diff --git a/arch/arm/mach-socfpga/phy_address.c b/arch/arm/mach-socfpga/phy_address.c
+new file mode 100644
+index 00000000..a709e3e7
+--- /dev/null
++++ b/arch/arm/mach-socfpga/phy_address.c
+@@ -0,0 +1,81 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * The DE25-Nano's Ethernet PHY, a KSZ9031, takes its MDIO address from strap pins as it
++ * comes out of reset. Bit 0 of the address is read from its LED1 pin, which also drives
++ * the yellow LED of the RJ45 socket, and on some resets that pin reads low: the PHY then
++ * answers at address 0 instead of 1, sometimes for many resets in a row, and works
++ * normally there. Linux, told address 1, finds no PHY and has no network.
++ *
++ * So, before Linux starts: if nothing answers at the address Linux's device tree gives
++ * the PHY of ethernet0, and exactly one PHY answers elsewhere on that MAC's MDIO bus,
++ * give Linux that address instead. The node keeps its name, so that overlays that name
++ * it by its path still apply.
++ */
++#include <dm.h>
++#include <fdt_support.h>
++#include <miiphy.h>
++#include <net.h>
++#include <linux/libfdt.h>
++
++static bool phy_answers(struct mii_dev *bus, int addr)
++{
++	int hi = bus->read(bus, addr, MDIO_DEVAD_NONE, MII_PHYSID1);
++	int lo = bus->read(bus, addr, MDIO_DEVAD_NONE, MII_PHYSID2);
++
++	if (hi < 0 || lo < 0)
++		return false;
++	/* Nothing there reads as all ones; something on this bus reads as all zeros. */
++	return (hi | lo) && (hi & lo) != 0xffff;
++}
++
++int ft_system_setup(void *blob, struct bd_info *bd)
++{
++	const fdt32_t *handle, *reg;
++	struct udevice *dev;
++	struct mii_dev *bus;
++	int node, len, addr, found = -1, count = 0;
++	u32 want;
++
++	node = fdt_path_offset(blob, "ethernet0");
++	if (node < 0)
++		return 0;
++	handle = fdt_getprop(blob, node, "phy-handle", &len);
++	if (!handle || len != sizeof(*handle))
++		return 0;
++	node = fdt_node_offset_by_phandle(blob, fdt32_to_cpu(*handle));
++	if (node < 0)
++		return 0;
++	reg = fdt_getprop(blob, node, "reg", &len);
++	if (!reg || len != sizeof(*reg))
++		return 0;
++	want = fdt32_to_cpu(*reg);
++	if (want >= PHY_MAX_ADDR)
++		return 0;
++
++	/* U-Boot's ethernet0 is the same MAC; probing it registers its MDIO bus. */
++	if (uclass_get_device_by_seq(UCLASS_ETH, 0, &dev))
++		return 0;
++	bus = miiphy_get_dev_by_name(dev->name);
++	if (!bus || phy_answers(bus, want))
++		return 0;
++
++	for (addr = 0; addr < PHY_MAX_ADDR; addr++) {
++		if (addr != want && phy_answers(bus, addr)) {
++			found = addr;
++			count++;
++		}
++	}
++	if (count != 1) {
++		printf("Ethernet PHY: nothing answers at MDIO address %u, %s\n", want,
++		       count ? "and more than one PHY answers elsewhere" : "nor at any other");
++		return 0;
++	}
++	if (fdt_setprop_u32(blob, node, "reg", found)) {
++		printf("Ethernet PHY: answers at MDIO address %d, not %u, and Linux could not be told\n",
++		       found, want);
++		return 0;
++	}
++	printf("Ethernet PHY: answers at MDIO address %d, not %u: Linux is told %d\n",
++	       found, want, found);
++	return 0;
++}

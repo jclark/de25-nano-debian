@@ -5,7 +5,7 @@ flowchart LR
   s1(["altera-fpga/arm-trusted-firmware"]) --> a["Build TF-A"] --> b[/"bl31.bin"/] --> c["Build U-Boot"]
   s4(["tf-a-cmd-desc-wrap.patch,<br/>tf-a-tsn-global.patch"]) --> a
   s2(["terasic/u-boot-socfpga"]) --> c
-  s3(["de25-nano.fragment,<br/>qspi-flash.patch"]) --> c
+  s3(["de25-nano.fragment,<br/>qspi-flash.patch,<br/>phy-address.patch"]) --> c
   c --> o1[/"u-boot.itb"/]
   c --> o2[/"u-boot-spl-dtb.hex"/]
 ```
@@ -97,6 +97,19 @@ its own toolchain name and the SPL came out a different size.
   lit when its pin is low: the LED lights when the pin is high.
 - `CONFIG_CMD_HASH=y` in the fragment gives the `hash` command, with which the boot script
   names the saved flash contents by their crc32.
+- Added here: `phy-address.patch`, and `CONFIG_OF_SYSTEM_SETUP=y` in the fragment. The
+  board's Ethernet PHY, a KSZ9031, reads its MDIO address from strap pins at each reset.
+  Bit 0 comes from its LED1 pin, which also drives the RJ45 socket's yellow LED, and on some
+  resets that pin reads low: the PHY then answers at address 0 instead of 1, sometimes for
+  many resets in a row, and works normally there. Linux, told address 1, finds no PHY
+  (`cannot attach to PHY (error: -ENODEV)`); on one board the fault lasted through nine
+  restarts. The patch adds
+  `ft_system_setup()`, which U-Boot calls on Linux's device tree after `ft_board_setup()`:
+  if nothing answers at the address the tree gives the PHY of `ethernet0`, and exactly one
+  PHY answers elsewhere on that MAC's MDIO bus, it gives Linux that address and says so on
+  the console: `Ethernet PHY: answers at MDIO address 0, not 1: Linux is told 0`. The
+  PHY's node keeps its name, `ethernet-phy@1`, so overlays that name it by its path still
+  apply.
 
 Why Terasic's U-Boot and not mainline U-Boot: the SPL of a factory board is built from this
 source at this commit (the SPL built here is the same as Terasic's prebuilt one apart from
@@ -116,7 +129,7 @@ Check the result:
 
 - `out/u-boot/u-boot.itb` is about 1 MB and `out/u-boot/u-boot-spl-dtb.hex` about 0.7 MB.
 - The script itself checks that `CONFIG_OF_LIBFDT_OVERLAY`, `CONFIG_OF_BOARD_SETUP`,
-  `CONFIG_LED_SW_BLINK`, `CONFIG_CMD_LED` and `CONFIG_CMD_HASH` are in the final configuration.
+  `CONFIG_OF_SYSTEM_SETUP`, `CONFIG_LED_SW_BLINK`, `CONFIG_CMD_LED` and `CONFIG_CMD_HASH` are in the final configuration.
 - On the board, U-Boot's first line on the serial console shows the build date of this build:
   `U-Boot 2025.01-gd0f8813fd6bf-dirty (<date>)`; "dirty" because of the patch.
 

@@ -37,8 +37,11 @@ fetch u-boot-socfpga "$UBOOT_REPO" "$UBOOT_BRANCH" "$UBOOT_COMMIT"
 git -C "$work/tf-a" checkout -q -- .
 git -C "$work/tf-a" apply "$top/u-boot/tf-a-cmd-desc-wrap.patch"
 git -C "$work/tf-a" apply "$top/u-boot/tf-a-tsn-global.patch"
+# git clean removes the files a patch adds; without -x it keeps the build's own files.
 git -C "$work/u-boot-socfpga" checkout -q -- .
+git -C "$work/u-boot-socfpga" clean -fdq
 git -C "$work/u-boot-socfpga" apply "$top/u-boot/qspi-flash.patch"
+git -C "$work/u-boot-socfpga" apply "$top/u-boot/phy-address.patch"
 
 docker build -q -t de25-nano-uboot "$top/u-boot" >/dev/null
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
@@ -56,7 +59,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
     make -j"$jobs"
 '
 cp "$work/u-boot-socfpga/u-boot.itb" "$work/u-boot-socfpga/spl/u-boot-spl-dtb.hex" "$out/"
-for opt in CONFIG_OF_LIBFDT_OVERLAY CONFIG_OF_BOARD_SETUP CONFIG_LED_SW_BLINK CONFIG_CMD_LED CONFIG_CMD_HASH; do
+for opt in CONFIG_OF_LIBFDT_OVERLAY CONFIG_OF_BOARD_SETUP CONFIG_OF_SYSTEM_SETUP CONFIG_LED_SW_BLINK CONFIG_CMD_LED CONFIG_CMD_HASH; do
     grep -q "^$opt=y" "$work/u-boot-socfpga/.config" || {
         echo "u-boot/build.sh: the config fragment did not take effect ($opt)" >&2; exit 1; }
 done
