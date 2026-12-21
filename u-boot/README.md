@@ -104,10 +104,10 @@ and says other distributions may work.
 - Added here: `phy-address.patch`, and `CONFIG_OF_SYSTEM_SETUP=y` in the fragment. The
   board's Ethernet PHY, a KSZ9031, reads its MDIO address from strap pins at each reset.
   Bit 0 comes from its LED1 pin, which also drives the RJ45 socket's yellow LED, and on some
-  resets that pin reads low: the PHY then answers at address 0 instead of 1, sometimes for
-  many resets in a row, and works normally there. Linux, told address 1, finds no PHY
-  (`cannot attach to PHY (error: -ENODEV)`); on one board the fault lasted through nine
-  restarts. The patch adds
+  resets that pin reads low: the PHY then answers at address 0 instead of 1, and works
+  normally there. Once it has read low, it has so far gone on doing so at every warm restart,
+  until the board was powered off. Linux, told address 1, finds no PHY
+  (`cannot attach to PHY (error: -ENODEV)`). The patch adds
   `ft_system_setup()`, which U-Boot calls on Linux's device tree after `ft_board_setup()`:
   if nothing answers at the address the tree gives the PHY of `ethernet0`, and exactly one
   PHY answers elsewhere on that MAC's MDIO bus, it gives Linux that address and says so on
