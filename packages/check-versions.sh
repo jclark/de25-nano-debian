@@ -5,16 +5,16 @@
 #
 # Usage: packages/check-versions.sh
 #
-# - de25-nano-fpga-tools, de25-nano-u-boot, de25-nano-archive-keyring, linux-image-de25-nano:
-#   by their contents. One with the listed version is compared with the listed file: the files
+# - de25-nano-fpga-tools, de25-nano-u-boot, de25-nano-archive-keyring, linux-image-de25-nano,
+#   linux-headers-de25-nano: by their contents. One with the listed version is compared with the listed file: the files
 #   in it, their modes, owners and sizes, and its control fields. Any difference needs a higher
 #   version; none, and the release uses the listed file. The same sources give the same
 #   contents: the dates in them are fixed.
 # - de25-nano-core-base: by its sources, since Quartus gives a different core image at every
 #   compile. If they differ from those of the release it is listed from (changes not yet
 #   committed count too), its version must be higher.
-# - The kernel package: a new commit of the kernel's source gives it a new name, and needs
-#   nothing more. With the listed name, its configuration (out/kernel/config) must be the
+# - The kernel package (and its headers package, which has the same release and version): a new
+#   commit of the kernel's source gives it a new name, and needs nothing more. With the listed name, its configuration (out/kernel/config) must be the
 #   listed release's, or else KERNEL_REVISION in kernel/build.sh must be raised.
 # - The HPS image: not checked. Its version follows the SoC settings, the SPL and the Quartus
 #   version (packages/README.md, "Versions"), and packages/build.sh keeps the listed file.
@@ -64,6 +64,9 @@ by_contents de25-nano-archive-keyring "$o/de25-nano-archive-keyring_${KEYRING_VE
 kmeta=$(ls $o/linux-image-de25-nano_*_arm64.deb 2>/dev/null | head -n 1)
 [ -n "$kmeta" ] || fail "no linux-image-de25-nano in $o: make packages"
 by_contents linux-image-de25-nano "$kmeta"
+hmeta=$(ls $o/linux-headers-de25-nano_*_arm64.deb 2>/dev/null | head -n 1)
+[ -n "$hmeta" ] || fail "no linux-headers-de25-nano in $o: make packages"
+by_contents linux-headers-de25-nano "$hmeta"
 
 # ---- The core, by its sources: those of the release it is listed from, with changes not yet
 # committed. Pages are not sources.

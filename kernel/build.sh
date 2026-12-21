@@ -6,11 +6,12 @@
 # Output: out/kernel/linux-image-<release>_<version>_arm64.deb
 #             the kernel, its modules and its device trees, as the kernel's own
 #             "make bindeb-pkg" packages them
+#         out/kernel/linux-headers-<release>_<version>_arm64.deb
+#             what building a module for this kernel needs, on the board (dkms) or elsewhere
 #         out/kernel/config    the configuration used
 #         out/kernel/Module.symvers   the kernel's exported symbols; with the configuration
 #             and the source at the same commit, what a module built elsewhere needs
-# Needs: git and network access to github.com; the tools of kernel/Dockerfile on this machine,
-#        or else Docker. About 5 GB of disk.
+# Needs: git, Docker and network access to github.com and Debian. About 5 GB of disk.
 #
 # The source is fetched into work/linux, and a later run brings that clone up to the head of
 # the branch. To build another branch, set LINUX_BRANCH and delete work/linux; to build your
@@ -24,10 +25,11 @@ mkdir -p "$work" "$out"
 LINUX_REPO=${LINUX_REPO:-https://github.com/jclark/linux}
 LINUX_BRANCH=${LINUX_BRANCH:-de25-nano-mainline/v7.4}
 # The end of the kernel package's version. Raise it when the kernel is built again from the
-# same commit of its source with another configuration (de25-nano.fragment): the package then
-# keeps its name, and only a higher version makes boards upgrade to it.
-# packages/check-versions.sh checks that at a release, against the listed release's config.
-KERNEL_REVISION=2
+# same commit of its source with another configuration (de25-nano.fragment, or another
+# compiler, which the configuration records): the package then keeps its name, and only a
+# higher version makes boards upgrade to it. packages/check-versions.sh checks that at a
+# release, against the listed release's config.
+KERNEL_REVISION=3
 
 # --head: print the commit the branch is at, or nothing if there is no answer. The Makefile
 # uses it to tell whether the kernel has to be built again.
@@ -71,9 +73,9 @@ git -C "$work/linux" log -1 --format='kernel source: %h %s'
 stamp=$(TZ=UTC git -C "$work/linux" log -1 --format=%cd --date=format-local:%Y%m%d%H%M)
 
 # Packages of an earlier build would be picked up below.
-rm -f "$work"/linux-image-*.deb "$work"/linux-libc-dev_*.deb "$work"/linux-upstream_*
+rm -f "$work"/linux-image-*.deb "$work"/linux-headers-*.deb "$work"/linux-libc-dev_*.deb "$work"/linux-upstream_*
 
-# What is run, on this machine or in the container.
+# What is run in the container.
 build='
     obj=$top/work/linux-obj
     jobs=$(nproc)
@@ -81,16 +83,16 @@ build='
     # packaging wants a user name, which the user in the container does not have.
     mk() { make O="$obj" LOCALVERSION=-de25-nano-$stamp \
                KBUILD_BUILD_USER=build KBUILD_BUILD_HOST=de25-nano-debian "$@"; }
-    # Configuration: arm64 defconfig plus the three options in the fragment.
+    # Configuration: arm64 defconfig plus the options in the fragment.
     mk defconfig
     scripts/kconfig/merge_config.sh -m -O "$obj" "$obj/.config" "$top/kernel/de25-nano.fragment"
     mk olddefconfig
-    # Build profiles: no linux-headers package (it would need arm64 libraries on the build
-    # machine) and no debug symbols package (large).
+    # Build profile: no debug symbols package (large). The headers package is made: the
+    # packaging compiles its build programs (fixdep, modpost) again for arm64.
     # The version is set here, not left to the kernel build, whose number counts the builds in
     # this work tree and starts again from 1 in a new one.
     pkgversion=$(make -s kernelversion | tr - "~")+$stamp-$rev
-    DEB_BUILD_PROFILES="pkg.linux-upstream.nokernelheaders pkg.linux-upstream.nokerneldbg" \
+    DEB_BUILD_PROFILES="pkg.linux-upstream.nokerneldbg" \
     KDEB_CHANGELOG_DIST=trixie DEBFULLNAME="Local build" DEBEMAIL=nobody@localhost \
     KDEB_PKGVERSION=$pkgversion \
         mk -j"$jobs" bindeb-pkg
@@ -98,62 +100,76 @@ build='
     cp "$obj/Module.symvers" "$top/out/kernel/Module.symvers"
     echo "kernel release: $(cat "$obj/include/config/kernel.release")"
 '
-# With the compiler and the other tools of kernel/Dockerfile on this machine, build here;
-# otherwise in the container.
-native=yes
-case $(uname -m) in
-    aarch64) cross= ;;
-    *) cross=aarch64-linux-gnu-; command -v ${cross}gcc >/dev/null || native=no ;;
-esac
-for t in gcc make bc bison flex dpkg-buildpackage dh rsync cpio; do
-    command -v $t >/dev/null || native=no
-done
-[ -f /usr/include/libelf.h ] && [ -f /usr/include/openssl/ssl.h ] || native=no
-# The kernel installs its device trees with many "install -D" at once. GNU's install copes
-# with two of them making the same directory; the one in uutils coreutils 0.10 (Ubuntu's
-# default) fails. Where install is not GNU's, use gnuinstall if the machine has it.
-if [ $native = yes ] && ! install --version 2>/dev/null | grep -q 'GNU coreutils'; then
-    if command -v gnuinstall >/dev/null; then
-        mkdir -p "$work/gnu-bin"
-        ln -sf "$(command -v gnuinstall)" "$work/gnu-bin/install"
-        PATH=$work/gnu-bin:$PATH
-    else
-        native=no
+# The headers package, in the container: the packaging gives it no maintainer scripts. Debian's
+# headers packages run the hooks in /etc/kernel/header_postinst.d when they are installed, and
+# dkms puts its hook there, to build its modules for the new kernel; so this one does too.
+# Then every program in it must be for arm64: a board runs them to build a module.
+headers='
+    hdeb=$(ls "$top"/work/linux-headers-*_arm64.deb | head -n 1)
+    rel=$(dpkg-deb -f "$hdeb" Package); rel=${rel#linux-headers-}
+    d=$(mktemp -d)
+    dpkg-deb -R "$hdeb" "$d/p"
+    [ ! -e "$d/p/DEBIAN/postinst" ] || { echo "kernel/build.sh: the headers package has a postinst already" >&2; exit 1; }
+    cat > "$d/p/DEBIAN/postinst" <<EOF
+#!/bin/sh
+set -e
+# Added by kernel/build.sh (de25-nano-debian), as in Debian'"'"'s headers packages: the hooks
+# in /etc/kernel/header_postinst.d, such as dkms'"'"'s, run when these headers are installed.
+if [ -d /etc/kernel/header_postinst.d ]; then
+    DEB_MAINT_PARAMS="\$*" run-parts --report --exit-on-error --arg=$rel /etc/kernel/header_postinst.d
+fi
+exit 0
+EOF
+    chmod 755 "$d/p/DEBIAN/postinst"
+    dpkg-deb --root-owner-group -b "$d/p" "$d/new.deb" >/dev/null
+    # Nothing else may change: the files, modes, owners and sizes as they were.
+    dpkg-deb -c "$hdeb" | awk "{ \$4 = \$5 = \"\"; print }" > "$d/was"
+    dpkg-deb -c "$d/new.deb" | awk "{ \$4 = \$5 = \"\"; print }" > "$d/now"
+    cmp -s "$d/was" "$d/now" || { echo "kernel/build.sh: the headers package changed in the repack" >&2; diff "$d/was" "$d/now" | head >&2; exit 1; }
+    mv "$d/new.deb" "$hdeb"
+    find "$d/p" -type f ! -path "$d/p/DEBIAN/*" -exec file -b -N {} + | grep "^ELF" | sort | uniq -c > "$d/elf"
+    [ -s "$d/elf" ] || { echo "kernel/build.sh: the headers package has no programs (fixdep, modpost)" >&2; exit 1; }
+    if grep -v "ARM aarch64" "$d/elf"; then
+        echo "kernel/build.sh: the headers package has programs that are not arm64 (above)" >&2; exit 1
     fi
-fi
-if [ $native = yes ]; then
-    echo "kernel/build.sh: building on this machine, with $(${cross}gcc --version | head -n 1)"
-    (cd "$work/linux" && top=$top stamp=$stamp rev=$KERNEL_REVISION ARCH=arm64 CROSS_COMPILE=$cross sh -euc "$build")
-else
-    echo "kernel/build.sh: building in the container (not every tool of kernel/Dockerfile is on this machine)"
-    docker build -q -t de25-nano-kernel "$top/kernel" >/dev/null
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e top="$top" -e stamp="$stamp" -e rev="$KERNEL_REVISION" \
-        -v "$top":"$top" -w "$work/linux" de25-nano-kernel sh -euc "$build"
-fi
+    echo "kernel/build.sh: headers package: postinst added; its programs:"; cat "$d/elf"
+    rm -rf "$d"
+'
+# Always in the container: Debian trixie on amd64, with trixie's cross-compiler, gcc 14, the
+# compiler a board builds modules with (Debian's own kernels are built with it too). --pull:
+# the newest trixie, so that the container is up to date, and the amd64 one whatever image of
+# that name this machine has.
+echo "kernel/build.sh: building in the container (kernel/Dockerfile)"
+docker build -q --pull --platform linux/amd64 -t de25-nano-kernel "$top/kernel" >/dev/null
+indocker() {
+    docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -e top="$top" -e stamp="$stamp" -e rev="$KERNEL_REVISION" \
+        -v "$top":"$top" -w "$work/linux" de25-nano-kernel "$@"
+}
+indocker sh -c 'aarch64-linux-gnu-gcc --version | head -n 1'
+indocker sh -euc "$build"
+indocker sh -euc "$headers"
 # dpkg-buildpackage leaves the packages beside the build directory.
-rm -f "$out"/linux-image-*.deb
+rm -f "$out"/linux-image-*.deb "$out"/linux-headers-*.deb
 deb=$(ls "$work"/linux-image-*_arm64.deb 2>/dev/null | grep -v -- '-dbg_' | head -n 1)
 [ -n "$deb" ] || { echo "kernel/build.sh: no linux-image package in $work" >&2; exit 1; }
-cp "$deb" "$out/"
+hdeb=$(ls "$work"/linux-headers-*_arm64.deb 2>/dev/null | head -n 1)
+[ -n "$hdeb" ] || { echo "kernel/build.sh: no linux-headers package in $work" >&2; exit 1; }
+cp "$deb" "$hdeb" "$out/"
 for o in SENSORS_ALTERA_SOCFPGA_HWMON=y DW_AXI_DMAC=m FB_SIMPLE=y OF_CONFIGFS=y; do
     grep -q "^CONFIG_$o" "$out/config" || { echo "kernel/build.sh: CONFIG_$o is not in the result" >&2; exit 1; }
 done
+grep -q '^CONFIG_CC_VERSION_TEXT="aarch64-linux-gnu-gcc (Debian 14\.' "$out/config" ||
+    { echo "kernel/build.sh: the kernel was not built with trixie's gcc 14: $(grep ^CONFIG_CC_VERSION_TEXT "$out/config")" >&2; exit 1; }
 # The board's device tree as the package installs it. boot.cmd names it (fdtfile); the core
 # images' overlays need its __symbols__; and Linux has the QSPI flash, /dev/mtd0, which
 # de25-fpga writes, only if the tree describes the flash under the controller that U-Boot
 # enables (an rc4 build without the flash node booted fine and had no /dev/mtd0).
 dtb=altera/socfpga_agilex5_de25_nano.dtb
-# Always from the package itself, with dpkg-deb from the container when this machine has none;
-# never a board.dtb left by an earlier build.
+# Always from the package itself; never a board.dtb left by an earlier build.
 rm -f "$work/board.dtb"
-if command -v dpkg-deb >/dev/null; then
-    debx() { dpkg-deb "$@"; }
-else
-    docker build -q -t de25-nano-kernel "$top/kernel" >/dev/null
-    debx() { docker run --rm -i -v "$top":"$top" de25-nano-kernel dpkg-deb "$@"; }
-fi
-pkg=$(debx -f "$deb" Package)
-debx --fsys-tarfile "$deb" | tar -xO "./usr/lib/${pkg}/$dtb" > "$work/board.dtb" 2>/dev/null || :
+pkg=$(indocker dpkg-deb -f "$deb" Package)
+indocker dpkg-deb --fsys-tarfile "$deb" | tar -xO "./usr/lib/${pkg}/$dtb" > "$work/board.dtb" 2>/dev/null || :
 [ -s "$work/board.dtb" ] || { echo "kernel/build.sh: the package has no $dtb" >&2; exit 1; }
 for s in __symbols__ cdns,qspi-nor jedec,spi-nor fixed-partitions; do
     grep -q -a -F "$s" "$work/board.dtb" ||

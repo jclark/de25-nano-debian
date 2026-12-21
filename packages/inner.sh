@@ -8,6 +8,7 @@
 #   inner.sh core      NAME HPS-IMAGE VERSION INDIR OUTDIR   INDIR holds fpga.rbf and fpga.dtbo
 #   inner.sh keyring   VERSION KEY OUTDIR                    KEY is the archive's public key
 #   inner.sh kernel    KERNEL-DEB OUTDIR                     the package that names the kernel
+#   inner.sh headers   HEADERS-DEB OUTDIR                    the package that names its headers
 #   inner.sh hps-check HPS-IMAGE-DEB RBF                     no package: the core loads on that image
 set -eu
 umask 022       # the modes in the packages do not depend on who builds them
@@ -272,6 +273,27 @@ so that upgrading this package installs it. A kernel installed that way can be r
 by "apt autoremove" once a newer one is installed; apt keeps the running kernel.
 EOF
     finish linux-image-de25-nano "$version" arm64 "$out"
+    ;;
+headers)
+    hdeb=$1; out=$2
+    hpkg=$(dpkg-deb -f "$hdeb" Package); hver=$(dpkg-deb -f "$hdeb" Version)
+    # The same version as linux-image-de25-nano's (above), from the headers package of the
+    # same kernel.
+    case $hpkg:$hver in
+    linux-headers-*-de25-nano-*:*+[0-9]*-[0-9]*) ;;
+    *) echo "inner.sh: $hpkg $hver is not a headers package of kernel/build.sh" >&2; exit 1 ;;
+    esac
+    version=${hver%-*}.${hver##*-}
+    copyright linux-headers-de25-nano < "$here/../LICENSE"
+    # gcc-14: the compiler the kernel was built with (trixie's), as Debian's headers packages
+    # depend on theirs, so that a module can be built.
+    control linux-headers-de25-nano "$version" arm64 "$hpkg (= $hver), gcc-14" \
+        "DE25-Nano: the headers of the newest kernel built for the board" <<EOF
+Depends on the headers package of the newest kernel built by $home,
+the one linux-image-de25-nano depends on, so that upgrading both together installs the
+headers for the new kernel. dkms builds its modules for a kernel with them.
+EOF
+    finish linux-headers-de25-nano "$version" arm64 "$out"
     ;;
 hps-check)
     deb=$1; rbf=$2

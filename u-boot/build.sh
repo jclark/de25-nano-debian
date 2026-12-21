@@ -34,12 +34,14 @@ fetch tf-a "$TFA_REPO" "$TFA_BRANCH" "$TFA_COMMIT"
 fetch u-boot-socfpga "$UBOOT_REPO" "$UBOOT_BRANCH" "$UBOOT_COMMIT"
 
 # The changes to the sources (README.md, Source), applied to clean files each time.
+# Both are built from clean every time, a minute or two: neither build notices a change of
+# compiler or of options on its own.
 git -C "$work/tf-a" checkout -q -- .
+git -C "$work/tf-a" clean -fdxq
 git -C "$work/tf-a" apply "$top/u-boot/tf-a-cmd-desc-wrap.patch"
 git -C "$work/tf-a" apply "$top/u-boot/tf-a-tsn-global.patch"
-# git clean removes the files a patch adds; without -x it keeps the build's own files.
 git -C "$work/u-boot-socfpga" checkout -q -- .
-git -C "$work/u-boot-socfpga" clean -fdq
+git -C "$work/u-boot-socfpga" clean -fdxq
 git -C "$work/u-boot-socfpga" apply "$top/u-boot/qspi-flash.patch"
 git -C "$work/u-boot-socfpga" apply "$top/u-boot/phy-address.patch"
 
@@ -47,15 +49,21 @@ git -C "$work/u-boot-socfpga" apply "$top/u-boot/phy-address.patch"
 # build, so that the SPL changes only when its source or configuration does, and a change to
 # U-Boot alone does not make the FPGA design again (below).
 date=$(git -C "$work/u-boot-socfpga" log -1 --format=%ct)
+# TF-A puts the time of its build in BL31 ("Built : ..."), so u-boot.itb would differ at every
+# build of TF-A: the time of TF-A's commit instead, written as TF-A writes it.
+tfa_time=$(TZ=UTC git -C "$work/tf-a" log -1 --format=%cd --date=format-local:'%H:%M:%S, %b %e %Y')
 
-docker build -q -t de25-nano-uboot "$top/u-boot" >/dev/null
-docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SOURCE_DATE_EPOCH="$date" \
+# The container: Debian trixie on amd64 with its arm64 cross-compiler (u-boot/Dockerfile).
+# --pull: the newest trixie, so that the container is up to date, and the amd64 one whatever
+# image of that name this machine has.
+docker build -q --pull --platform linux/amd64 -t de25-nano-uboot "$top/u-boot" >/dev/null
+docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -e SOURCE_DATE_EPOCH="$date" -e tfa_time="$tfa_time" \
     -v "$top":"$top" -w "$work" de25-nano-uboot sh -euc '
     jobs=$(nproc)
     # TF-A first: U-Boot packs its bl31.bin into u-boot.itb. The console of the board is
     # UART1; the Altera TF-A defaults to UART0, which is held in reset, and BL31 then hangs.
     # (No apostrophes in this block: it is inside single quotes.)
-    make -C tf-a -j"$jobs" PLAT=agilex5 SOCFPGA_UART_CONFIG=1 bl31
+    make -C tf-a -j"$jobs" PLAT=agilex5 SOCFPGA_UART_CONFIG=1 BUILD_MESSAGE_TIMESTAMP="\"$tfa_time\"" bl31
     cd u-boot-socfpga
     ln -sf ../tf-a/build/agilex5/release/bl31.bin .
     make socfpga_agilex5_de25_nano_defconfig

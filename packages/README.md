@@ -6,20 +6,22 @@ flowchart LR
   bc(["boot/boot.cmd"]) --> m
   ak(["archive-keyring/"]) --> m
   itb[/"u-boot.itb<br/>from Task B"/] --> m
-  k[/"linux-image-...arm64.deb<br/>from Task K"/] --> m
+  k[/"linux-image-...arm64.deb,<br/>linux-headers-...arm64.deb<br/>from Task K"/] --> m
   f[/"hps.rpd, fpga.rbf, fpga.dtbo<br/>from Task F"/] --> m
   m --> p1[/"de25-nano-fpga-tools"/]
   m --> p2[/"de25-nano-u-boot"/]
   m --> p5[/"de25-nano-archive-keyring"/]
   m --> p6[/"linux-image-de25-nano"/]
+  m --> p7[/"linux-headers-de25-nano"/]
   m --> p3[/"de25-nano-hps-image-base"/]
   m --> p4[/"de25-nano-core-base"/]
 ```
 
 ## What it produces
 
-Six Debian packages in `out/packages/`, for what the image needs and the Debian archive
-does not have. With the kernel package from Task K they are everything on a card that is
+Seven Debian packages in `out/packages/`, for what the image needs and the Debian archive
+does not have, and the headers for building modules. With the kernel and headers packages
+from Task K they are everything on a card that is
 not Debian's, so a running board is brought up to date by installing newer ones. A
 release's packages are also put into the APT archive ([apt/README.md](../apt/README.md)), so
 a board brings them up to date with `apt`, together with Debian's.
@@ -30,6 +32,7 @@ a board brings them up to date with `apt`, together with Debian's.
 | `de25-nano-u-boot` | `u-boot.itb` (U-Boot with TF-A's BL31) and `boot.scr`, in `/usr/lib/de25-nano/u-boot/`; `dtb-link` there, with its hooks in `/etc/kernel/postinst.d/` and `prerm.d/` | Installing or upgrading it puts both on the card's FAT partition, keeping the `u-boot.itb` that was there as `u-boot-previous.itb`; they are used from the next boot. They work whatever the flash holds, the factory contents included. First `dtb-link` links `altera/socfpga_agilex5_de25_nano.dtb` to `../intel/` in the directory of each kernel from before 7.4-rc4 (releases 0.1 and 0.2), which have the board's device tree only under `intel/`, where `boot.scr` would not find it; the hooks do the same for a kernel installed later, and take the link away before a kernel is removed. |
 | `de25-nano-archive-keyring` | The APT archive's public key, `/usr/share/keyrings/de25-nano-archive-keyring.asc`, and its APT source, `/etc/apt/sources.list.d/de25-nano.sources` | From the next `apt update` |
 | `linux-image-de25-nano` | Nothing: it depends on the kernel package of Task K, which has a new name for every build, so that `apt upgrade` installs a new kernel | When the board is restarted, as for any kernel |
+| `linux-headers-de25-nano` | Nothing: it depends on the headers package of the same kernel and on `gcc-14`, as Debian's `linux-headers-arm64` does, so that `apt upgrade` installs the new kernel's headers with it. Not in the image: what needs it (a `dkms` module package) depends on it | When it is installed: the headers package runs the hooks in `/etc/kernel/header_postinst.d`, where `dkms` builds its modules for that kernel |
 | `de25-nano-hps-image-base` | `hps.rpd`, the HPS image for the flash (Altera's phase 1: the SoC's settings and U-Boot's SPL), in `/usr/lib/de25-nano/hps-image/base/`. | `sudo de25-fpga select <core>` has the flash written when the core needs it, and `sudo de25-fpga flash-write` writes it without choosing a core; both ask first. The flash is never written by installing a package. |
 | `de25-nano-core-base` | The base core image and its overlay, `fpga.rbf` and `fpga.dtbo`, in `/usr/lib/de25-nano/core/base/`. Depends on `de25-nano-hps-image-base`. | `sudo de25-fpga select base`, from the next boot on. Once it is the selected core, a newer version takes effect at the next boot by itself, as a kernel does. |
 
@@ -68,7 +71,8 @@ The command is described in its man page, `de25-fpga(8)` (`fpga-tools/man/`), an
 
 - Nothing for `de25-nano-fpga-tools`.
 - Task B, `out/u-boot/u-boot.itb`, for `de25-nano-u-boot`.
-- Task K, `out/kernel/linux-image-*_arm64.deb`, for `linux-image-de25-nano`.
+- Task K, `out/kernel/linux-image-*_arm64.deb` and `linux-headers-*_arm64.deb`, for
+  `linux-image-de25-nano` and `linux-headers-de25-nano`.
 - The archive's public key, `archive-keyring/de25-nano-archive.asc`, for
   `de25-nano-archive-keyring`. Without it that package is not made.
 - Task F, `out/fpga/base/`, for the other two. Without Task F they are not made.
@@ -112,7 +116,8 @@ kernel's source gives a new kernel package; `KERNEL_REVISION` is raised only whe
 commit is built with another configuration (`de25-nano.fragment`).
 
 `check-versions.sh` checks the rule against the packages `apt/packages` lists; run it any time
-after `make packages`. Tools, U-Boot, keyring and `linux-image-de25-nano` are checked by their
+after `make packages`. Tools, U-Boot, keyring, `linux-image-de25-nano` and
+`linux-headers-de25-nano` are checked by their
 contents: one with the listed version is compared with the listed file (the files in it,
 their modes, owners and sizes, its control fields), and any difference needs a higher
 version. A change that leaves the package as it was, a comment in a build script for
@@ -159,7 +164,8 @@ packages, by name (never just whatever is in `out/packages/`). A package whose v
 the HPS image and the kernel on a fresh machine) differs in its bytes. One with a higher
 version is new. For a release of packages only, the new ones are named, and nothing else
 may be new: a kernel rebuilt because its branch moved is not released unless
-`linux-image-de25-nano` is named. A listed HPS image is put back into `out/packages/` with
+`linux-image-de25-nano` and `linux-headers-de25-nano` are named. The headers package goes
+with the kernel: listed when it is, new when it is. A listed HPS image is put back into `out/packages/` with
 its `.hps.jic` before anything else, so that Task P keeps exactly it and checks the core
 against it. A release with an image builds the image from exactly the set of packages and
 tests it in QEMU with them. Asset names have no `~` or `+`.

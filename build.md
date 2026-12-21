@@ -54,12 +54,11 @@ Everything is built from source on one x86-64 Linux machine.
 The build scripts use locally installed tools when available and fall back to Docker containers otherwise,
 so Docker alone is sufficient.
 On Debian or Ubuntu, installing these packages
-lets the kernel, packages, overlay and QEMU test run natively without containers:
-`gcc-aarch64-linux-gnu build-essential bc bison flex libdw-dev libelf-dev libssl-dev debhelper dpkg-dev rsync cpio kmod`
-for the kernel,
+lets the packages, overlay and QEMU test run natively without containers:
 `u-boot-tools device-tree-compiler` for the packages and overlay,
 and `qemu-system-arm mtools` for the QEMU test.
 U-Boot always builds in its container because it needs a specific toolchain.
+The kernel always builds in its container, Debian trixie, because modules for it are built on the board with trixie's compiler.
 The SD card image always builds in a container because it requires root.
 
 ## Tasks
@@ -91,7 +90,7 @@ flowchart LR
   kpkg[/"kernel package"/]
   rbf[/"core image and overlay<br/>fpga.rbf, fpga.dtbo"/]
   rpd[/"HPS image<br/>hps.rpd"/]
-  tools[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot,<br/>linux-image-de25-nano,<br/>de25-nano-archive-keyring"/]
+  tools[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot,<br/>linux-image-de25-nano,<br/>linux-headers-de25-nano,<br/>de25-nano-archive-keyring"/]
   bpkg[/"de25-nano-hps-image-base"/]
   cpkg[/"de25-nano-core-base"/]
   img[/"de25-nano.img"/]
@@ -117,7 +116,7 @@ flowchart LR
 | B | U-Boot with TF-A | `u-boot.itb` for the card; the SPL for the HPS image | nothing | Docker | [u-boot/README.md](u-boot/README.md) |
 | K | Kernel | Debian kernel package: kernel, modules and device trees | nothing | Docker | [kernel/README.md](kernel/README.md) |
 | F | FPGA design | core image `fpga.rbf`, its overlay `fpga.dtbo` and the HPS image for flash | SPL from Task B, for its last step | Quartus Pro 26.3 | [fpga/README.md](fpga/README.md) |
-| P | Packages | `de25-nano-fpga-tools`, `de25-nano-u-boot`, `de25-nano-archive-keyring`, `linux-image-de25-nano`, `de25-nano-hps-image-base`, `de25-nano-core-base` | Task B for the second, Task K for the fourth, Task F for the last two | Docker | [packages/README.md](packages/README.md) |
+| P | Packages | `de25-nano-fpga-tools`, `de25-nano-u-boot`, `de25-nano-archive-keyring`, `linux-image-de25-nano`, `linux-headers-de25-nano`, `de25-nano-hps-image-base`, `de25-nano-core-base` | Task B for the second, Task K for the fourth and fifth, Task F for the last two | Docker | [packages/README.md](packages/README.md) |
 | I | SD card image | one card image serving both stages | Tasks K and P | Docker, qemu-user | [sdimage/README.md](sdimage/README.md) |
 
 The build outputs are `out/sdimage/de25-nano.img` and the packages in `out/kernel/` and `out/packages/`.

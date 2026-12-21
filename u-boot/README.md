@@ -23,12 +23,16 @@ Nothing.
 
 ## Tools to download
 
-Docker. `u-boot/Dockerfile` is the build environment Terasic's own guide names: Ubuntu 22.04
-with the Arm GNU 11.2 `aarch64-none-linux-gnu` cross-compiler (fetched from developer.arm.com
-when the container image is built).
+Docker. `u-boot/Dockerfile` is Debian 13 (trixie) for amd64 with trixie's arm64
+cross-compiler, gcc 14 (`crossbuild-essential-arm64`), the compiler the kernel is built with
+too, and the tools U-Boot's build runs (python3 with setuptools and swig, libssl, bison,
+flex, dtc). The script builds it with `--pull`, so that it follows trixie's updates.
 
-Use that toolchain. A current distribution compiler was tried first and abandoned: TF-A wants
-its own toolchain name and the SPL came out a different size.
+Up to U-Boot 0.9 the build used what Terasic's guide uses, Ubuntu 22.04 with Arm's GNU 11.2
+toolchain. Nothing needs that: it was chosen to check that the SPL in a factory board's flash
+is Terasic's source at the commit below (built that way, it is the same apart from its build
+date), and that question is settled. Altera's own guide for this board uses Arm's GNU 14.3
+and says other distributions may work.
 
 ## Source
 
@@ -112,8 +116,7 @@ its own toolchain name and the SPL came out a different size.
   apply.
 
 Why Terasic's U-Boot and not mainline U-Boot: the SPL of a factory board is built from this
-source at this commit (the SPL built here is the same as Terasic's prebuilt one apart from
-the build date), and the U-Boot on the card has to work with the SPL in the flash.
+source at this commit, and the U-Boot on the card has to work with the SPL in the flash.
 
 ## Commands
 
@@ -123,7 +126,8 @@ u-boot/build.sh
 
 It clones the two repositories into `work/` (and stops if a branch is no longer at the commit
 above), builds TF-A, then U-Boot, which picks up `bl31.bin` through a link in its source
-directory. A few minutes.
+directory. Both are built from clean every time, since neither build notices a change of
+compiler on its own: under a minute on a 24-thread machine.
 
 Check the result:
 
@@ -135,8 +139,10 @@ Check the result:
   patches. The date is that of Terasic's commit, the same for every build: the build sets
   `SOURCE_DATE_EPOCH` to it, so that the same source gives the same SPL, and the script
   replaces `out/u-boot/u-boot-spl-dtb.hex` only when it has changed, so that a change to
-  U-Boot alone does not make the FPGA design again. Which U-Boot is on the card:
-  `de25-fpga status`.
+  U-Boot alone does not make the FPGA design again. In the same way BL31's
+  `Built : <time>` line on the console is the time of TF-A's commit
+  (`BUILD_MESSAGE_TIMESTAMP`), so that `u-boot.itb` is the same at every build of the same
+  source. Which U-Boot is on the card: `de25-fpga status`.
 
 ## How U-Boot boots the card
 

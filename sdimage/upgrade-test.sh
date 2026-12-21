@@ -55,6 +55,6 @@ else
     cp "$o"/linux-image-de25-nano_*_arm64.deb "$top"/out/kernel/linux-image-*_arm64.deb "$w/debs/" || fail "no kernel packages: make packages"
 fi
 
-docker build -q -t de25-nano-sdimage "$top/sdimage" >/dev/null
+docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sdimage "$top/sdimage" >/dev/null
 docker run --rm --privileged -v "$w/in":/in:ro -v "$w/debs":/debs:ro -v "$w/logs":/out \
     -v "$top/sdimage/upgrade/inner.sh":/inner.sh:ro de25-nano-sdimage sh /inner.sh

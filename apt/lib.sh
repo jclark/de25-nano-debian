@@ -89,7 +89,7 @@ if command -v dpkg-deb >/dev/null; then
     debx() { dpkg-deb "$@"; }
 else
     debx() {
-        docker build -q -t de25-nano-sdimage "$top/sdimage" >/dev/null
+        docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sdimage "$top/sdimage" >/dev/null
         docker run --rm -v "$top":"$top" -v "$cache":"$cache" -v /tmp:/tmp de25-nano-sdimage dpkg-deb "$@" < /dev/null
     }
 fi
@@ -97,7 +97,7 @@ field() { debx -f "$1" "$2"; }      # field DEB FIELD
 if command -v dpkg >/dev/null; then
     vercmp() { dpkg --compare-versions "$@"; }
 else
-    vercmp() { docker run --rm debian:trixie dpkg --compare-versions "$@" < /dev/null; }
+    vercmp() { docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" debian:trixie dpkg --compare-versions "$@" < /dev/null; }
 fi
 is_kernel() { case $1 in linux-image-de25-nano) return 1 ;; linux-image-*) return 0 ;; *) return 1 ;; esac; }
 
@@ -139,18 +139,24 @@ merge() {
         fi
         echo "$p $v $r $t $a $s" >> "$m"
     done < "$2"
-    # The kernel: only the one linux-image-de25-nano depends on.
-    ms=$(awk '$1 == "linux-image-de25-nano" { print $6 }' "$m")
-    if [ -n "$ms" ]; then
-        k=$(kernel_of "$cache/$ms.deb" | cut -d' ' -f1)
-        awk -v k="$k" '$1 ~ /^linux-image-/ && $1 != "linux-image-de25-nano" && $1 != k { print "'"$prog"': drop " $1 " " $2 ": linux-image-de25-nano no longer depends on it" }' "$m" >&2
-        awk -v k="$k" '!($1 ~ /^linux-image-/ && $1 != "linux-image-de25-nano" && $1 != k)' "$m"
-    else
-        cat "$m"
-    fi
+    # The kernel: only the one linux-image-de25-nano depends on; its headers: only those
+    # linux-headers-de25-nano depends on.
+    for kind in image headers; do
+        ms=$(awk -v n="linux-$kind-de25-nano" '$1 == n { print $6 }' "$m")
+        [ -n "$ms" ] || continue
+        k=$(dep_of "$cache/$ms.deb" "linux-$kind" | cut -d' ' -f1)
+        awk -v k="$k" -v t="linux-$kind-" -v n="linux-$kind-de25-nano" '
+            index($1, t) == 1 && $1 != n && $1 != k { print "'"$prog"': drop " $1 " " $2 ": " n " no longer depends on it" }' "$m" >&2
+        awk -v k="$k" -v t="linux-$kind-" -v n="linux-$kind-de25-nano" '!(index($1, t) == 1 && $1 != n && $1 != k)' "$m" > "$m.n"
+        mv "$m.n" "$m"
+    done
+    cat "$m"
     rm -f "$m"
 }
 # kernel_of DEB: the kernel package linux-image-de25-nano depends on, "name version"
-kernel_of() {
-    field "$1" Depends | tr ',' '\n' | sed -n 's/^ *\(linux-image-[^ ]*\) *(= *\([^)]*\)).*/\1 \2/p' | head -n 1
+kernel_of() { dep_of "$1" linux-image; }
+# dep_of DEB PREFIX: the package named PREFIX-... that DEB depends on with "=", "name version"
+# (linux-headers: the headers package linux-headers-de25-nano depends on)
+dep_of() {
+    field "$1" Depends | tr ',' '\n' | sed -n "s/^ *\($2-[^ ]*\) *(= *\([^)]*\)).*/\1 \2/p" | head -n 1
 }

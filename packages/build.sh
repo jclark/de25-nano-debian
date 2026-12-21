@@ -9,13 +9,14 @@
 #   de25-nano-u-boot_<version>_arm64.deb           u-boot.itb and boot.scr, for the SD card
 #   de25-nano-archive-keyring_<version>_all.deb    the APT archive's key and source
 #   linux-image-de25-nano_<version>_arm64.deb      depends on the kernel of Task K
+#   linux-headers-de25-nano_<version>_arm64.deb    depends on that kernel's headers
 #   de25-nano-hps-image-base_<version>_arm64.deb   the HPS image for the flash
 #   de25-nano-core-base_<version>_arm64.deb        the base core image and its overlay
 #   de25-nano-hps-image-base_<version>.hps.jic     that HPS image, for writing over JTAG
 # Needs: dpkg-deb and mkimage (Debian and Ubuntu: packages dpkg and u-boot-tools), or else
 #        Docker; out/u-boot/u-boot.itb (Task B) for the second; out/kernel (Task K) for the
-#        fourth; out/fpga/base (Task F) for the last three. Without Task F only the first
-#        four are made (a named hps-image or core then fails). The keyring package is made
+#        fourth and fifth; out/fpga/base (Task F) for the last three. Without Task F only the
+#        first five are made (a named hps-image or core then fails). The keyring package is made
 #        only when packages/archive-keyring/de25-nano-archive.asc is there.
 #
 # The versions are in packages/VERSIONS. An HPS image package that is already in out/packages
@@ -40,7 +41,7 @@ mkdir -p "$out"
 if command -v dpkg-deb >/dev/null && command -v mkimage >/dev/null && command -v dtc >/dev/null; then
     inner() { sh "$top/packages/inner.sh" "$@"; }
 else
-    docker build -q -t de25-nano-sdimage "$top/sdimage" >/dev/null
+    docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sdimage "$top/sdimage" >/dev/null
     inner() {
         docker run --rm --user "$(id -u):$(id -g)" -v "$top":"$top" \
             de25-nano-sdimage sh "$top/packages/inner.sh" "$@"
@@ -72,8 +73,11 @@ fi
 if want kernel; then
     kdeb=$(ls "$top"/out/kernel/linux-image-*_arm64.deb 2>/dev/null | head -n 1)
     [ -n "$kdeb" ] || fail "no kernel package in out/kernel: build Task K first (kernel/build.sh)"
-    rm -f "$out"/linux-image-de25-nano_*.deb
+    hdeb=$(ls "$top"/out/kernel/linux-headers-*_arm64.deb 2>/dev/null | head -n 1)
+    [ -n "$hdeb" ] || fail "no headers package in out/kernel: build Task K again (kernel/build.sh)"
+    rm -f "$out"/linux-image-de25-nano_*.deb "$out"/linux-headers-de25-nano_*.deb
     inner kernel "$kdeb" "$out"
+    inner headers "$hdeb" "$out"
 fi
 
 if ! want hps-image && ! want core; then

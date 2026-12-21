@@ -49,7 +49,8 @@ fi
 
 # No installation: a container, if Altera has an image for this version.
 command -v docker >/dev/null || fail "no Quartus Pro $version on this machine (set DE25_QUARTUS to its directory), and no Docker"
-docker build -q -t "de25-nano-quartus:$version" --build-arg "VERSION=$version" "$top/fpga/quartus" >/dev/null 2>&1 ||
+# --platform: Quartus is for x86-64 only.
+docker build -q --platform linux/amd64 -t "de25-nano-quartus:$version" --build-arg "VERSION=$version" "$top/fpga/quartus" >/dev/null 2>&1 ||
     fail "no Quartus Pro $version on this machine, and no container image for it could be built.
 Install Quartus Pro $version with Agilex 5 device support (fpga/README.md,
 \"Tools to download\"), in ~/altera/$version or with DE25_QUARTUS set to its directory."
@@ -67,5 +68,5 @@ for d in ${DE25_Q_MOUNTS:-}; do
     esac
 done
 # --net=host: the licence is tied to a network card's address.
-exec docker run --rm --net=host --user "$(id -u):$(id -g)" \
+exec docker run --rm --platform linux/amd64 --net=host --user "$(id -u):$(id -g)" \
     -e HOME=/qhome -v "$qhome":/qhome -v "$top":"$top" $extra -w "$PWD" "de25-nano-quartus:$version" "$@"

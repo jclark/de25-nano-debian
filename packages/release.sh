@@ -7,7 +7,8 @@
 #
 # The release is made from the packages of this repository, by name: de25-nano-fpga-tools,
 # de25-nano-u-boot, de25-nano-archive-keyring, de25-nano-hps-image-<name>,
-# de25-nano-core-base, linux-image-de25-nano and the kernel package it depends on. One whose
+# de25-nano-core-base, linux-image-de25-nano and the kernel package it depends on,
+# linux-headers-de25-nano and the headers package it depends on. One whose
 # version in out/ is the one apt/packages lists is not new: the listed file is used, from its
 # release, with the files that go with it (the HPS image's .hps.jic, the kernel's config and
 # Module.symvers). One with a higher version is new. With NEW, only those may be new.
@@ -115,6 +116,9 @@ choose de25-nano-archive-keyring "$o/de25-nano-archive-keyring_${KEYRING_VERSION
 choose "$hps" "$o/${hps}_${HPS_IMAGE_VERSION}_arm64.deb"
 choose de25-nano-core-base "$o/de25-nano-core-base_${CORE_BASE_VERSION}_arm64.deb"
 choose linux-image-de25-nano "$kmeta"
+hmeta=$(ls $o/linux-headers-de25-nano_*_arm64.deb 2>/dev/null | head -n 1)
+[ -n "$hmeta" ] || fail "no linux-headers-de25-nano in $o: make packages"
+choose linux-headers-de25-nano "$hmeta"
 # The kernel: the one the chosen linux-image-de25-nano depends on.
 set -- $(kernel_of "$(ls "$w"/set/linux-image-de25-nano_*.deb)")
 kpkg=$1 kver=$2
@@ -134,6 +138,28 @@ else
     fi
     cp "$kdeb" "$w/set/$(poolname "$kdeb")"; cp "$kdeb" "$w/new/$(poolname "$kdeb")"; ktag=
     echo "$kpkg $kver: new"
+fi
+# The headers: those the chosen linux-headers-de25-nano depends on, which go with the kernel.
+set -- $(dep_of "$(ls "$w"/set/linux-headers-de25-nano_*.deb)" linux-headers)
+hpkg=$1 hver=$2
+[ "${hpkg#linux-headers-}" = "${kpkg#linux-image-}" ] && [ "$hver" = "$kver" ] ||
+    fail "linux-headers-de25-nano wants $hpkg $hver, not the headers of $kpkg $kver"
+hdeb=$(ls out/kernel/linux-headers-*_arm64.deb 2>/dev/null | head -n 1)
+l=$(listed "$hpkg")
+if [ -n "$l" ]; then
+    set -- $l
+    [ "$2" = "$hver" ] || fail "linux-headers-de25-nano wants $hpkg $hver; $2 is listed"
+    lf=$(fetch "$3" "$4" "$5" "$6") || fail "cannot download $5 from $3 $4"
+    cp "$lf" "$w/set/$(poolname "$lf")"
+    echo "$hpkg $hver: listed (from $4)"
+else
+    [ -n "$hdeb" ] && [ "$(field "$hdeb" Package)" = "$hpkg" ] && [ "$(field "$hdeb" Version)" = "$hver" ] ||
+        fail "linux-headers-de25-nano wants $hpkg $hver, which is neither listed nor in out/kernel"
+    if [ $image = no ]; then
+        case " $new_only " in *" linux-headers-de25-nano "*) ;; *) fail "the headers $hpkg are new but linux-headers-de25-nano is not named among the new" ;; esac
+    fi
+    cp "$hdeb" "$w/set/$(poolname "$hdeb")"; cp "$hdeb" "$w/new/$(poolname "$hdeb")"
+    echo "$hpkg $hver: new"
 fi
 [ -n "$(ls "$w/new")" ] || fail "nothing is new: there is nothing to release"
 for p in $new_only; do

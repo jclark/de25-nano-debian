@@ -27,7 +27,9 @@ Pushing a change to `main` republishes the archive and makes it live for all boa
 - Every referenced release is published, rather than a draft or pre-release, and immutable,
   and its asset SHA-256 on GitHub matches the listed checksum.
 - All packages required by every board are present,
-  along with exactly one kernel package matching the version `linux-image-de25-nano` depends on.
+  along with exactly one kernel package matching the version `linux-image-de25-nano` depends on,
+  and, when `linux-headers-de25-nano` is listed, exactly the headers package it depends on,
+  which must be the listed kernel's.
   Out-of-tree module packages from derived repositories target a specific kernel,
   so a kernel bump is listed together with its matching module packages.
 - Every dependency on one of this project's packages is satisfied within the list.
