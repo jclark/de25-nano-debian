@@ -123,10 +123,13 @@ choose linux-headers-de25-nano "$hmeta"
 set -- $(kernel_of "$(ls "$w"/set/linux-image-de25-nano_*.deb)")
 kpkg=$1 kver=$2
 kdeb=$(ls out/kernel/linux-image-*_arm64.deb 2>/dev/null | head -n 1)
+# Listed at that version: the listed file. Listed at a lower one (KERNEL_REVISION raised): new.
 l=$(listed "$kpkg")
-if [ -n "$l" ]; then
+if [ -n "$l" ] && vercmp "$(echo "$l" | awk '{print $2}')" gt "$kver"; then
+    fail "linux-image-de25-nano wants $kpkg $kver, lower than the listed $(echo "$l" | awk '{print $2}')"
+fi
+if [ -n "$l" ] && vercmp "$(echo "$l" | awk '{print $2}')" eq "$kver"; then
     set -- $l
-    [ "$2" = "$kver" ] || fail "linux-image-de25-nano wants $kpkg $kver; $2 is listed"
     lf=$(fetch "$3" "$4" "$5" "$6") || fail "cannot download $5 from $3 $4"
     cp "$lf" "$w/set/$(poolname "$lf")"; ktag=$4; krepo=$3
     echo "$kpkg $kver: listed (from $4)"
@@ -146,9 +149,11 @@ hpkg=$1 hver=$2
     fail "linux-headers-de25-nano wants $hpkg $hver, not the headers of $kpkg $kver"
 hdeb=$(ls out/kernel/linux-headers-*_arm64.deb 2>/dev/null | head -n 1)
 l=$(listed "$hpkg")
-if [ -n "$l" ]; then
+if [ -n "$l" ] && vercmp "$(echo "$l" | awk '{print $2}')" gt "$hver"; then
+    fail "linux-headers-de25-nano wants $hpkg $hver, lower than the listed $(echo "$l" | awk '{print $2}')"
+fi
+if [ -n "$l" ] && vercmp "$(echo "$l" | awk '{print $2}')" eq "$hver"; then
     set -- $l
-    [ "$2" = "$hver" ] || fail "linux-headers-de25-nano wants $hpkg $hver; $2 is listed"
     lf=$(fetch "$3" "$4" "$5" "$6") || fail "cannot download $5 from $3 $4"
     cp "$lf" "$w/set/$(poolname "$lf")"
     echo "$hpkg $hver: listed (from $4)"

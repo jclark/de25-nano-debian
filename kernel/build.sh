@@ -140,7 +140,11 @@ EOF
 # the newest trixie, so that the container is up to date, and the amd64 one whatever image of
 # that name this machine has.
 echo "kernel/build.sh: building in the container (kernel/Dockerfile)"
-docker build -q --pull --platform linux/amd64 -t de25-nano-kernel "$top/kernel" >/dev/null
+# Without the network --pull fails: then the trixie image this machine has, if any.
+docker build -q --pull --platform linux/amd64 -t de25-nano-kernel "$top/kernel" >/dev/null 2>&1 || {
+    echo "kernel/build.sh: could not fetch the newest debian:trixie: building the container from the one here"
+    docker build -q --platform linux/amd64 -t de25-nano-kernel "$top/kernel" >/dev/null
+}
 indocker() {
     docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -e top="$top" -e stamp="$stamp" -e rev="$KERNEL_REVISION" \
@@ -156,7 +160,7 @@ deb=$(ls "$work"/linux-image-*_arm64.deb 2>/dev/null | grep -v -- '-dbg_' | head
 hdeb=$(ls "$work"/linux-headers-*_arm64.deb 2>/dev/null | head -n 1)
 [ -n "$hdeb" ] || { echo "kernel/build.sh: no linux-headers package in $work" >&2; exit 1; }
 cp "$deb" "$hdeb" "$out/"
-for o in SENSORS_ALTERA_SOCFPGA_HWMON=y DW_AXI_DMAC=m FB_SIMPLE=y OF_CONFIGFS=y; do
+for o in SENSORS_ALTERA_SOCFPGA_HWMON=y DW_AXI_DMAC=m FB_SIMPLE=y OF_CONFIGFS=y TMP117=m; do
     grep -q "^CONFIG_$o" "$out/config" || { echo "kernel/build.sh: CONFIG_$o is not in the result" >&2; exit 1; }
 done
 grep -q '^CONFIG_CC_VERSION_TEXT="aarch64-linux-gnu-gcc (Debian 14\.' "$out/config" ||

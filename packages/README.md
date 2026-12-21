@@ -79,9 +79,9 @@ The command is described in its man page, `de25-fpga(8)` (`fpga-tools/man/`), an
 
 ## Tools to download
 
-`dpkg-deb` and `mkimage` (Debian and Ubuntu: packages `dpkg` and `u-boot-tools`). Without
-them on the machine, Docker: the packages are then made in the container of Task I
-(`sdimage/Dockerfile`), which has both.
+`dpkg-deb`, `mkimage` and `dtc` (Debian and Ubuntu: packages `dpkg`, `u-boot-tools` and
+`device-tree-compiler`). Without all three on the machine, Docker: the packages are then made
+in the container of Task I (`sdimage/Dockerfile`), which has them.
 
 ## Source
 
@@ -112,8 +112,11 @@ them on the machine, Docker: the packages are then made in the container of Task
 
 `linux-image-de25-nano` has no entry: its version comes from the kernel package's, and that
 from the kernel's source and `KERNEL_REVISION` in `kernel/build.sh`. A new commit of the
-kernel's source gives a new kernel package; `KERNEL_REVISION` is raised only when the same
-commit is built with another configuration (`de25-nano.fragment`).
+kernel's source gives a new kernel package; `KERNEL_REVISION` is raised when the same commit
+is built with another configuration (`de25-nano.fragment`, or another compiler, which the
+configuration records), and also when only the packaging changes, such as the `postinst`
+that `kernel/build.sh` gives the headers package: `check-versions.sh` sees the configuration,
+not that.
 
 `check-versions.sh` checks the rule against the packages `apt/packages` lists; run it any time
 after `make packages`. Tools, U-Boot, keyring, `linux-image-de25-nano` and
@@ -174,6 +177,10 @@ It refuses unless the tree has nothing uncommitted and its commit is on `origin/
 `apt/packages` is `origin/main`'s, the tag is not used yet, every published release is listed
 (or named in `apt/not-listed`), `check-versions.sh` passes, and `apt/check --candidate`
 passes on the list as it will be.
+
+The first release after release 0.4 has to carry the kernel and its headers: the headers are
+not listed yet, and `linux-headers-de25-nano` is new, so a release of packages alone names
+`linux-image-de25-nano linux-headers-de25-nano` among the new.
 
 The procedure, for a release of U-Boot alone (a release with an image is the same without
 `NEW`, and ends by marking it "Latest"):

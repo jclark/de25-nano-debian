@@ -43,6 +43,9 @@ case $old in *.xz) xz -dc "$old" > "$w/in/card.img" ;; *) cp "$old" "$w/in/card.
 
 if [ -n "${2:-}" ]; then
     cp "$2"/*.deb "$w/debs/"
+    # Not the headers: a card does not have them, and they need gcc from Debian's archive,
+    # which the test leaves out.
+    rm -f "$w"/debs/linux-headers-*.deb
 else
     . "$top/packages/VERSIONS"
     o=$top/out/packages; boot=$(cat "$top/fpga/BOOT_NAME")
@@ -56,5 +59,5 @@ else
 fi
 
 docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sdimage "$top/sdimage" >/dev/null
-docker run --rm --privileged -v "$w/in":/in:ro -v "$w/debs":/debs:ro -v "$w/logs":/out \
+docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" --privileged -v "$w/in":/in:ro -v "$w/debs":/debs:ro -v "$w/logs":/out \
     -v "$top/sdimage/upgrade/inner.sh":/inner.sh:ro de25-nano-sdimage sh /inner.sh

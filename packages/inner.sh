@@ -286,8 +286,10 @@ headers)
     version=${hver%-*}.${hver##*-}
     copyright linux-headers-de25-nano < "$here/../LICENSE"
     # gcc-14: the compiler the kernel was built with (trixie's), as Debian's headers packages
-    # depend on theirs, so that a module can be built.
-    control linux-headers-de25-nano "$version" arm64 "$hpkg (= $hver), gcc-14" \
+    # depend on theirs. A module build with these headers runs "gcc" (Debian's headers name
+    # gcc-14 itself, through a change to the kernel's Makefile that mainline does not have),
+    # which is the gcc package's, gcc 14 in trixie, and make.
+    control linux-headers-de25-nano "$version" arm64 "$hpkg (= $hver), gcc-14, gcc (>= 4:14), make" \
         "DE25-Nano: the headers of the newest kernel built for the board" <<EOF
 Depends on the headers package of the newest kernel built by $home,
 the one linux-image-de25-nano depends on, so that upgrading both together installs the

@@ -76,7 +76,8 @@ if [ -z "$l" ]; then
 else
     set -- $l; was=$2; tag=$4
     git rev-parse -q --verify "refs/tags/$tag" >/dev/null || fail "no tag $tag here, which apt/packages lists de25-nano-core-base from: git fetch --tags"
-    set -- fpga ':(exclude)fpga/example' packages/mkdeb-core packages/inner.sh LICENSE ':(exclude,glob)**/README.md'
+    # packages/build.sh: the core package's description is there.
+    set -- fpga ':(exclude)fpga/example' packages/mkdeb-core packages/inner.sh packages/build.sh LICENSE ':(exclude,glob)**/README.md'
     changed=$({ git diff --name-only "$tag" -- "$@"; git ls-files --others --exclude-standard -- "$@"; } | sort -u)
     if vercmp "$CORE_BASE_VERSION" lt "$was"; then
         echo "de25-nano-core-base $CORE_BASE_VERSION: lower than the listed $was" >&2; bad=1

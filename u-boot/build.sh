@@ -4,7 +4,7 @@
 # Usage: u-boot/build.sh
 # Output: out/u-boot/u-boot.itb            U-Boot with TF-A's bl31.bin inside, for the SD card
 #         out/u-boot/u-boot-spl-dtb.hex    U-Boot's first stage, the SPL, for the HPS image (fpga/)
-# Needs: Docker, git, and network access to github.com and developer.arm.com.
+# Needs: Docker, git, and network access to github.com and Debian.
 set -eu
 top=$(cd "$(dirname "$0")/.." && pwd)
 work=$top/work; out=$top/out/u-boot
@@ -56,7 +56,11 @@ tfa_time=$(TZ=UTC git -C "$work/tf-a" log -1 --format=%cd --date=format-local:'%
 # The container: Debian trixie on amd64 with its arm64 cross-compiler (u-boot/Dockerfile).
 # --pull: the newest trixie, so that the container is up to date, and the amd64 one whatever
 # image of that name this machine has.
-docker build -q --pull --platform linux/amd64 -t de25-nano-uboot "$top/u-boot" >/dev/null
+# Without the network --pull fails: then the trixie image this machine has, if any.
+docker build -q --pull --platform linux/amd64 -t de25-nano-uboot "$top/u-boot" >/dev/null 2>&1 || {
+    echo "u-boot/build.sh: could not fetch the newest debian:trixie: building the container from the one here"
+    docker build -q --platform linux/amd64 -t de25-nano-uboot "$top/u-boot" >/dev/null
+}
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/tmp -e SOURCE_DATE_EPOCH="$date" -e tfa_time="$tfa_time" \
     -v "$top":"$top" -w "$work" de25-nano-uboot sh -euc '
     jobs=$(nproc)

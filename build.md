@@ -57,7 +57,7 @@ On Debian or Ubuntu, installing these packages
 lets the packages, overlay and QEMU test run natively without containers:
 `u-boot-tools device-tree-compiler` for the packages and overlay,
 and `qemu-system-arm mtools` for the QEMU test.
-U-Boot always builds in its container because it needs a specific toolchain.
+U-Boot and TF-A always build in their container, Debian trixie with its cross-compiler, as the kernel does.
 The kernel always builds in its container, Debian trixie, because modules for it are built on the board with trixie's compiler.
 The SD card image always builds in a container because it requires root.
 
@@ -88,9 +88,11 @@ flowchart LR
   itb[/"u-boot.itb"/]
   spl[/"SPL<br/>u-boot-spl-dtb.hex"/]
   kpkg[/"kernel package"/]
+  khdr[/"kernel headers package"/]
+  hdr[/"linux-headers-de25-nano<br/>and the headers package:<br/>the APT archive, not the image"/]
   rbf[/"core image and overlay<br/>fpga.rbf, fpga.dtbo"/]
   rpd[/"HPS image<br/>hps.rpd"/]
-  tools[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot,<br/>linux-image-de25-nano,<br/>linux-headers-de25-nano,<br/>de25-nano-archive-keyring"/]
+  tools[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot,<br/>linux-image-de25-nano,<br/>de25-nano-archive-keyring"/]
   bpkg[/"de25-nano-hps-image-base"/]
   cpkg[/"de25-nano-core-base"/]
   img[/"de25-nano.img"/]
@@ -102,6 +104,8 @@ flowchart LR
   P1 --> spl -.-> P3
   P2 --> kpkg --> P4
   kpkg --> P5
+  P2 --> khdr --> P5
+  P5 --> hdr
   P3 -.-> rbf -.-> P5
   P3 -.-> rpd -.-> P5
   P5 --> tools --> P4

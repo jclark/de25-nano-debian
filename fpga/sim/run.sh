@@ -13,13 +13,13 @@
 # A good run ends with:  RESULT: raster errors 0, memory errors 0, wrong pixels 0, ...
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); top=$(dirname "$here")
-docker build -q -t de25-nano-sim "$here" >/dev/null
+docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sim "$here" >/dev/null
 terasic=; def=; mount=
 if [ -n "${TERASIC_HDMI:-}" ]; then
     [ -f "$TERASIC_HDMI/vga_generator.v" ] || { echo "no vga_generator.v in $TERASIC_HDMI" >&2; exit 1; }
     mount="-v $TERASIC_HDMI:/terasic:ro"; terasic=/terasic/vga_generator.v; def=-DTERASIC
 fi
 # shellcheck disable=SC2086
-exec docker run --rm --user "$(id -u):$(id -g)" -v "$top":/w $mount -w /w/sim \
+exec docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" --user "$(id -u):$(id -g)" -v "$top":/w $mount -w /w/sim \
     -e IVFLAGS="${IVFLAGS:-}" -e TB_DEF="$def" -e TB_EXTRA="$terasic" de25-nano-sim sh -c \
     'iverilog -g2012 ${IVFLAGS} ${TB_DEF} -o /tmp/tb.vvp tb_hdmi_scanout.sv ../src/hdmi_scanout.sv ${TB_EXTRA} && vvp -n /tmp/tb.vvp "$@"' sh "$@"

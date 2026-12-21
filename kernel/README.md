@@ -68,7 +68,7 @@ trixie's updates; trixie keeps gcc 14. The packages in it:
 
 ## Source
 
-`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4-rc5 plus a
+`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4 plus a
 short stack of patches.
 
 Kept on this branch, not for submission upstream:
@@ -90,9 +90,10 @@ added on top of it, and it is never rewritten. When the base moves to 7.5, a new
 `de25-nano-mainline/v7.5` will be started, and this file will name it.
 
 Configuration: arm64 `defconfig`, then `scripts/kconfig/merge_config.sh` with
-`de25-nano.fragment`, which sets three options. The reasons are in the file: the chip's
-temperature and voltage sensors, the DMA controller the SPI nodes name, and the simple frame
-buffer for HDMI.
+`de25-nano.fragment`, which sets five options. The reasons are in the file: the chip's
+temperature and voltage sensors, the DMA controller the SPI nodes name, the simple frame
+buffer for HDMI, device tree overlays at run time (configfs), and the TMP117 temperature
+sensor.
 
 ## Commands
 
@@ -123,4 +124,6 @@ Check the result:
   arm64; it prints those programs.
 - `dpkg-deb -c out/kernel/linux-image-*.deb | grep de25_nano` shows the board's device tree.
 - On the board: `uname -r` shows the release; `dmesg` shows
-  `PHY [stmmac-0:01] driver [Micrel KSZ9031 Gigabit PHY]`; `/sys/class/ptp/ptp0` exists.
+  `PHY [stmmac-0:01] driver [Micrel KSZ9031 Gigabit PHY]` (`stmmac-0:00` when U-Boot has said
+  `Ethernet PHY: answers at MDIO address 0`: [u-boot/README.md](../u-boot/README.md));
+  `/sys/class/ptp/ptp0` exists.

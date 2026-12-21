@@ -15,7 +15,7 @@ flowchart LR
 | File | What it is | Where it goes |
 |---|---|---|
 | `out/u-boot/u-boot.itb` | U-Boot, TF-A's `bl31.bin` and U-Boot's own device tree in one file | The package `de25-nano-u-boot`, by Task P, and from there the FAT partition of the SD card. The SPL in the flash loads it. |
-| `out/u-boot/u-boot-spl-dtb.hex` | U-Boot's first stage, the SPL | Into the HPS image for the flash, by Task F. Not used for stage 1: a factory board already has this SPL in its flash. |
+| `out/u-boot/u-boot-spl-dtb.hex` | U-Boot's first stage, the SPL | Into the HPS image for the flash, by Task F. Not used for stage 1: a factory board already has Terasic's SPL, built from the same source, in its flash. |
 
 ## What it needs first
 
@@ -28,7 +28,7 @@ cross-compiler, gcc 14 (`crossbuild-essential-arm64`), the compiler the kernel i
 too, and the tools U-Boot's build runs (python3 with setuptools and swig, libssl, bison,
 flex, dtc). The script builds it with `--pull`, so that it follows trixie's updates.
 
-Up to U-Boot 0.9 the build used what Terasic's guide uses, Ubuntu 22.04 with Arm's GNU 11.2
+Up to U-Boot 0.8 the build used what Terasic's guide uses, Ubuntu 22.04 with Arm's GNU 11.2
 toolchain. Nothing needs that: it was chosen to check that the SPL in a factory board's flash
 is Terasic's source at the commit below (built that way, it is the same apart from its build
 date), and that question is settled. Altera's own guide for this board uses Arm's GNU 14.3

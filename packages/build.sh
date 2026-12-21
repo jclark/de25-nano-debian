@@ -43,7 +43,7 @@ if command -v dpkg-deb >/dev/null && command -v mkimage >/dev/null && command -v
 else
     docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sdimage "$top/sdimage" >/dev/null
     inner() {
-        docker run --rm --user "$(id -u):$(id -g)" -v "$top":"$top" \
+        docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" --user "$(id -u):$(id -g)" -v "$top":"$top" \
             de25-nano-sdimage sh "$top/packages/inner.sh" "$@"
     }
 fi
@@ -81,14 +81,14 @@ if want kernel; then
 fi
 
 if ! want hps-image && ! want core; then
-    ls -l "$out"
+    ls -l "$out" 2>/dev/null || :
     exit 0
 fi
 f=$top/out/fpga/base
 if [ -n "${NOFPGA:-}" ] || [ ! -f "$f/hps.rpd" ] || [ ! -f "$f/fpga.rbf" ] || [ ! -f "$f/fpga.dtbo" ]; then
     [ -z "$only" ] || fail "without Task F (NOFPGA is set, or there is no out/fpga/base) there is no $only package"
     echo "packages/build.sh: without Task F (NOFPGA is set, or there is no out/fpga/base): the core and HPS image packages are not made"
-    ls -l "$out"
+    ls -l "$out" 2>/dev/null || :
     exit 0
 fi
 
@@ -115,4 +115,5 @@ if want core; then
     DESCRIPTION="The base core: the PTP clock's pulse-per-second input and output, a UART and
 two I2C buses on the GPIO headers, the fan controller, and HDMI output from a frame buffer." "$top/packages/mkdeb-core" base "$CORE_BASE_VERSION" "$f" "$out"
 fi
-ls -l "$out"
+# || : packages made in parallel (make -j) may come and go while this lists them.
+ls -l "$out" 2>/dev/null || :

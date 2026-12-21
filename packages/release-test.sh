@@ -27,6 +27,7 @@ gitc add -A; gitc commit -qm "the working tree"
 git clone -q --bare "$S/repo" "$S/origin.git"; git remote set-url origin "$S/origin.git"; git fetch -q origin
 mkdir -p out/fpga; cp -a "$top/out/packages" "$top/out/kernel" "$top/out/u-boot" out/; cp -a "$top/out/fpga/base" out/fpga/
 export DE25_APT_FAKE_GITHUB=$S/gh DE25_APT_CACHE=$S/cache
+hv=$(sed -n 's/^HPS_IMAGE_VERSION=//p' packages/VERSIONS)   # the HPS image's version, as built
 me=jclark/de25-nano-debian
 step() { echo; echo "=== $*"; }
 bad() { echo "FAILED: $*"; exit 1; }
@@ -49,14 +50,14 @@ refuse() {      # refuse PATTERN TAG NEW...: release.sh must refuse, saying PATT
 
 step "v0.3: a release with a card image, nothing listed yet"
 sh packages/release.sh v0.3
-for f in de25-nano-v0.3.img.xz de25-nano-hps-image-base_0.3.hps.jic SHA256SUMS; do
+for f in de25-nano-v0.3.img.xz de25-nano-hps-image-base_${hv}.hps.jic SHA256SUMS; do
     [ -f out/release-v0.3/$f ] || bad "no $f in out/release-v0.3"
 done
 ls out/release-v0.3 | grep -q '[~+]' && bad "an asset name with ~ or +"
 publish v0.3
 sh apt/add v0.3
 gitc commit -qm "apt: list v0.3" apt/packages; git push -q origin HEAD:main
-[ "$(sed -e 's/#.*//' apt/packages | grep -c .)" = 7 ] || bad "seven packages listed"
+[ "$(sed -e 's/#.*//' apt/packages | grep -c .)" = 9 ] || bad "nine packages listed"
 
 step "v0.3.1: U-Boot alone"
 change UBOOT_VERSION 9.6
@@ -80,11 +81,11 @@ rm -rf "$d"
 step "HPS: another build of the listed HPS image in out/packages"
 sleep 1; REBUILD_HPS_IMAGE=1 sh packages/build.sh > /dev/null
 listed=$(sed -e 's/#.*//' apt/packages | awk '$1 == "de25-nano-hps-image-base" { print $6 }')
-[ "$(sha256sum < out/packages/de25-nano-hps-image-base_0.3_arm64.deb | cut -d' ' -f1)" != "$listed" ] || bad "the rebuild gave the same bytes"
+[ "$(sha256sum < out/packages/de25-nano-hps-image-base_${hv}_arm64.deb | cut -d' ' -f1)" != "$listed" ] || bad "the rebuild gave the same bytes"
 sh packages/release.sh v0.3.2 de25-nano-fpga-tools > "$S/out" 2>&1 || { tail -5 "$S/out"; bad "release.sh v0.3.2"; }
 grep -q 'putting the listed one back' "$S/out" || bad "the listed HPS image was not put back"
-[ "$(sha256sum < out/packages/de25-nano-hps-image-base_0.3_arm64.deb | cut -d' ' -f1)" = "$listed" ] || bad "out/packages has not the listed HPS image"
-cmp -s out/packages/de25-nano-hps-image-base_0.3.hps.jic "$S/gh/$me/v0.3/de25-nano-hps-image-base_0.3.hps.jic" || bad "the .hps.jic is not v0.3's"
+[ "$(sha256sum < out/packages/de25-nano-hps-image-base_${hv}_arm64.deb | cut -d' ' -f1)" = "$listed" ] || bad "out/packages has not the listed HPS image"
+cmp -s out/packages/de25-nano-hps-image-base_${hv}.hps.jic "$S/gh/$me/v0.3/de25-nano-hps-image-base_${hv}.hps.jic" || bad "the .hps.jic is not v0.3's"
 echo "the listed HPS image and its .hps.jic were put back"
 
 echo; echo "RESULT: all steps as expected"

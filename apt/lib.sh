@@ -90,7 +90,8 @@ if command -v dpkg-deb >/dev/null; then
 else
     debx() {
         docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sdimage "$top/sdimage" >/dev/null
-        docker run --rm -v "$top":"$top" -v "$cache":"$cache" -v /tmp:/tmp de25-nano-sdimage dpkg-deb "$@" < /dev/null
+        docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" --user "$(id -u):$(id -g)" -w "$PWD" \
+            -v "$top":"$top" -v "$cache":"$cache" -v /tmp:/tmp de25-nano-sdimage dpkg-deb "$@" < /dev/null
     }
 fi
 field() { debx -f "$1" "$2"; }      # field DEB FIELD
@@ -144,6 +145,11 @@ merge() {
     for kind in image headers; do
         ms=$(awk -v n="linux-$kind-de25-nano" '$1 == n { print $6 }' "$m")
         [ -n "$ms" ] || continue
+        # A metapackage listed before, and not in this machine's cache: from its release.
+        if [ ! -f "$cache/$ms.deb" ]; then
+            set -- $(awk -v n="linux-$kind-de25-nano" '$1 == n { print $3, $4, $5, $6 }' "$m")
+            fetch "$1" "$2" "$3" "$4" >/dev/null || { rm -f "$m"; fail "cannot download $3 from $1 $2"; }
+        fi
         k=$(dep_of "$cache/$ms.deb" "linux-$kind" | cut -d' ' -f1)
         awk -v k="$k" -v t="linux-$kind-" -v n="linux-$kind-de25-nano" '
             index($1, t) == 1 && $1 != n && $1 != k { print "'"$prog"': drop " $1 " " $2 ": " n " no longer depends on it" }' "$m" >&2
