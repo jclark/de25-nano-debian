@@ -24,9 +24,9 @@ mkdir -p "$work" "$out"
 LINUX_REPO=${LINUX_REPO:-https://github.com/jclark/linux}
 LINUX_BRANCH=${LINUX_BRANCH:-de25-nano-mainline/v7.4}
 # The end of the kernel package's version. Raise it when the kernel is built again from the
-# same commit of its source but something else has changed (de25-nano.fragment, this script,
-# the Dockerfile): the package then keeps its name, and only a higher version makes boards
-# upgrade to it. packages/check-versions.sh checks that at a release.
+# same commit of its source with another configuration (de25-nano.fragment): the package then
+# keeps its name, and only a higher version makes boards upgrade to it.
+# packages/check-versions.sh checks that at a release, against the listed release's config.
 KERNEL_REVISION=2
 
 # --head: print the commit the branch is at, or nothing if there is no answer. The Makefile

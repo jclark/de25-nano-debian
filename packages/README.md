@@ -93,30 +93,38 @@ them on the machine, Docker: the packages are then made in the container of Task
 | `archive-keyring/de25-nano-archive.asc`, `de25-nano.sources` | The APT archive's public key and its APT source |
 | `VERSIONS` | The packages' versions |
 | `release.sh` | Makes the files of a release (`make release`) |
-| `check-versions.sh` | Checks that a package whose sources have changed since the release it is listed from has a new version |
+| `check-versions.sh` | Checks that a package whose contents have changed since the release it is listed from has a new version |
 | `build.sh`, `inner.sh`, `mkdeb-core` | The build: the packages are put together with `dpkg-deb` from files that are already built |
 
 ### Versions
 
 | In `VERSIONS` | Raise it when |
 |---|---|
-| `TOOLS_VERSION` | anything in `fpga-tools/` changes |
-| `UBOOT_VERSION` | U-Boot or TF-A (`u-boot/`) or `boot/boot.cmd` change |
+| `TOOLS_VERSION` | the package's contents change: what `fpga-tools/` installs |
+| `UBOOT_VERSION` | the package's contents change: U-Boot or TF-A (`u-boot/`), or `boot/boot.cmd` |
 | `HPS_IMAGE_VERSION` | the SoC settings, the SPL or the Quartus version change |
-| `CORE_BASE_VERSION` | the base core or its overlay changes, or what it depends on |
-| `KEYRING_VERSION` | anything in `archive-keyring/` changes: a new key, a subkey's new expiry date |
+| `CORE_BASE_VERSION` | the base core's sources change (under `fpga/`), or its overlay's |
+| `KEYRING_VERSION` | the package's contents change: a new key, a subkey's new expiry date |
 
 `linux-image-de25-nano` has no entry: its version comes from the kernel package's, and that
-from the kernel's source and `KERNEL_REVISION` in `kernel/build.sh`, which is raised when
-anything under `kernel/` changes without a new commit of the source.
+from the kernel's source and `KERNEL_REVISION` in `kernel/build.sh`. A new commit of the
+kernel's source gives a new kernel package; `KERNEL_REVISION` is raised only when the same
+commit is built with another configuration (`de25-nano.fragment`).
 
-`check-versions.sh` checks the rule against the previous release: for each package but the
-HPS image, if its sources differ from those of the newest release tag, including changes
-not yet committed, its version must be higher than it was there. Its sources are its own
-files (above), and `inner.sh`, `build.sh` and `LICENSE` for all of them. It checks
-`KERNEL_REVISION` against what is under `kernel/` in the same way. `release.sh` runs it first
-and stops if it fails. The HPS image is left out because its version follows the SoC
-settings, the SPL and the Quartus version, not every change under `fpga/`.
+`check-versions.sh` checks the rule against the packages `apt/packages` lists; run it any time
+after `make packages`. Tools, U-Boot, keyring and `linux-image-de25-nano` are checked by their
+contents: one with the listed version is compared with the listed file (the files in it,
+their modes, owners and sizes, its control fields), and any difference needs a higher
+version. A change that leaves the package as it was, a comment in a build script for
+instance, needs none. This works because the same sources give the same package: the dates
+in `u-boot.itb`, the SPL and `boot.scr` are fixed. The core is checked by its sources
+instead, since Quartus gives a different core image at every compile: if they differ from
+those of the release it is listed from, including changes not yet committed, its version must
+be higher. The kernel package is checked by its name, which carries the kernel's commit, and
+for the same commit by its configuration against the listed release's `config` file.
+`release.sh` runs it first and stops if it fails. The HPS image is left out because its
+version follows the SoC settings, the SPL and the Quartus version, not every change under
+`fpga/`.
 
 The HPS image package is kept from one release to the next for as long as
 `HPS_IMAGE_VERSION` stands. A recompile of the FPGA design gives an HPS image that differs in

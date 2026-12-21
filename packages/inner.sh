@@ -115,7 +115,9 @@ u-boot)
     d=$stage/usr/lib/de25-nano/u-boot
     install -d "$d"
     install -m 644 "$itb" "$d/u-boot.itb"
-    mkimage -A arm64 -T script -C none -n "DE25-Nano boot script" -d "$here/boot/boot.cmd" "$d/boot.scr" >/dev/null
+    # mkimage puts a date in the script's header: a fixed one, so that the same boot.cmd gives
+    # the same boot.scr (check-versions.sh compares the package with the listed one).
+    SOURCE_DATE_EPOCH=0 mkimage -A arm64 -T script -C none -n "DE25-Nano boot script" -d "$here/boot/boot.cmd" "$d/boot.scr" >/dev/null
     chmod 644 "$d/boot.scr"
     # The board's device tree where boot.scr looks for it, for kernels that have it elsewhere
     # (dtb-link): when this package is installed, and when a kernel is installed or removed.
