@@ -39,7 +39,7 @@ under my supervision.
 - Secure firmware: Altera's TF-A v2.15 for Agilex 5,
   patched so Linux can select the FPGA clock as the Ethernet MACs' PTP reference.
   This is needed to clock the PHC from a 10 MHz reference.
-- Kernel: a Linux 7.4 release candidate,
+- Kernel: Linux 7.4,
   with fixes and enhancements to the Ethernet driver's PTP support.
 - Device tree: Altera's device tree for the board, ported to the mainline kernel,
   plus an overlay for the hardware added by the FPGA core image.
