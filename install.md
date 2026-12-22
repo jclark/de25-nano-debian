@@ -106,23 +106,6 @@ once `uname -r` confirms you are running the new kernel:
 sudo apt remove linux-image-<release>
 ```
 
-A card written from release 0.2 does not have the APT archive configured yet.
-Download the keyring package from [jclark.github.io/de25-nano-debian](https://jclark.github.io/de25-nano-debian/)
-onto the board and run:
-
-```
-sudo apt install ./de25-nano-archive-keyring_*_all.deb
-sudo apt update
-sudo apt install linux-image-de25-nano
-sudo apt full-upgrade
-sudo reboot
-```
-
-The 7.4-rc3 kernel from that card stays as the second boot menu entry until you remove it with
-`sudo apt remove linux-image-7.4.0-rc3-de25-nano-20261116-gb4c2f4ca452e`.
-A card from release 0.1 predates these packages.
-Write a new card instead.
-
 You can also install a release's `.deb` files manually.
 Download all of them from the [latest release](https://github.com/jclark/de25-nano-debian/releases/latest) onto the board
 and run `sudo apt install ./*.deb`.

@@ -68,26 +68,20 @@ trixie's updates; trixie keeps gcc 14. The packages in it:
 
 ## Source
 
-`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4 plus a
-short stack of patches.
+`https://github.com/jclark/linux`, branch `de25-nano-mainline/v7.4`: Linux 7.4 plus what this
+board needs that 7.4 does not have, mainly support for the board itself and fixes and
+additions to the Ethernet driver's PTP support. Most of it is on its way upstream or already
+accepted for a later kernel; a few patches are kept only on this branch.
 
-Kept on this branch, not for submission upstream:
+What is on the branch changes as patches are revised and accepted, so it is not listed here.
+In a full clone of the branch that also has mainline's tags, `git diff v7.4...HEAD` shows
+the changes, and `git log --first-parent v7.4..HEAD` how the branch got to them. The log is
+a history, not a clean patch series: a later commit can replace an earlier one's patches with
+newer versions.
 
-- the board: a binding entry, the SD host node for Agilex 5, and the DE25-Nano device tree;
-- one commit that builds the board's device tree with symbols.
-
-Planned for submission upstream:
-
-- Ethernet (stmmac, the XGMAC core in this chip): external timestamps (`extts`) made to work,
-  fixes around them, and the split header feature switched off on Agilex 5, where it
-  gave corrupted received data on this board;
-- the route for the PTP trigger from the FPGA (`altr,f2h-ptp-aux-trig`);
-- a fix that lets programs request external timestamps with strict flag checking
-  (`PTP_EXTTS_REQUEST2`), which SatPulse needs.
-
-The branch only moves forward: changes to those patches, and newer 7.4 release candidates, are
-added on top of it, and it is never rewritten. When the base moves to 7.5, a new branch
-`de25-nano-mainline/v7.5` will be started, and this file will name it.
+The branch only moves forward: changes are added on top of it, and it is never rewritten.
+When the base moves to 7.5, a new branch `de25-nano-mainline/v7.5` will be started, and this
+file will name it.
 
 Configuration: arm64 `defconfig`, then `scripts/kconfig/merge_config.sh` with
 `de25-nano.fragment`, which sets five options. The reasons are in the file: the chip's
@@ -111,8 +105,8 @@ What the script sets, and why:
 | Setting | Why |
 |---|---|
 | `ARCH=arm64`, `CROSS_COMPILE=aarch64-linux-gnu-` (in the Dockerfile) | Cross-compile |
-| `LOCALVERSION=-de25-nano-<time>` | The time of the source's last commit, in UTC to the minute (`202611260601`). The release is then `7.4.0-rc4-de25-nano-<time>-g<commit>`, so releases sort by age, even two from one day, and the newest installed kernel is the boot menu's default |
-| `KDEB_PKGVERSION=<version>~<rc>+<time>-<revision>` | The package's version, `7.4.0~rc4+202611260601-1`, instead of the kernel build's own, whose last number counts the builds in this work tree and starts again in a new one. `<revision>` is `KERNEL_REVISION` in `build.sh`: raise it when the kernel is built again from the same commit with another configuration (the fragment, or another compiler, which the configuration records), so that boards upgrade to it; `packages/check-versions.sh` checks this at a release, against the listed release's `config` |
+| `LOCALVERSION=-de25-nano-<time>` | The time of the source's last commit, in UTC to the minute (`202612210149`). The release is then `7.4.0-de25-nano-<time>-g<commit>`, so releases sort by age, even two from one day, and the newest installed kernel is the boot menu's default |
+| `KDEB_PKGVERSION=<version>+<time>-<revision>` | The package's version, `7.4.0+202612210149-3` (`7.4.0~rc7+...` for a release candidate, which sorts before the release), instead of the kernel build's own, whose last number counts the builds in this work tree and starts again in a new one. `<revision>` is `KERNEL_REVISION` in `build.sh`: raise it when the kernel is built again from the same commit with another configuration (the fragment, or another compiler, which the configuration records), so that boards upgrade to it; `packages/check-versions.sh` checks this at a release, against the listed release's `config` |
 | `DEB_BUILD_PROFILES="pkg.linux-upstream.nokerneldbg"` | No debug symbols package, which is large. The headers package is made |
 | `KBUILD_BUILD_USER`, `KBUILD_BUILD_HOST` | The kernel records who built it and where; the packaging also needs a user name, which the user in the container does not have |
 | `KDEB_CHANGELOG_DIST=trixie` | The distribution named in the package's changelog; without it the packaging wants `lsb-release` |

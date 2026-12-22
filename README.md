@@ -40,8 +40,10 @@ under my supervision.
   patched so Linux can select the FPGA clock as the Ethernet MACs' PTP reference.
   This is needed to clock the PHC from a 10 MHz reference.
 - Kernel: Linux 7.4,
-  with fixes and enhancements to the Ethernet driver's PTP support.
-- Device tree: Altera's device tree for the board, ported to the mainline kernel,
+  with support for the board
+  and fixes and enhancements to the Ethernet driver's PTP support.
+- Device tree: Alexandra Østermark's device tree for the board, written for the mainline kernel,
+  with the QSPI flash added,
   plus an overlay for the hardware added by the FPGA core image.
 - User space: Debian 13 (trixie) from the Debian archive.
 - FPGA bitstream: built with Quartus Pro 26.3 from Altera's HPS-first reference design for the board.

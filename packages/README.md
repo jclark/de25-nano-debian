@@ -50,11 +50,11 @@ How they belong together:
   ([fpga/README.md](../fpga/README.md), "Building on this design") and depends on
   `de25-nano-hps-image-base` in the same way.
 - **The kernel package is named after the kernel's release**
-  (`linux-image-7.4.0-rc4-de25-nano-202611260601-g3101b7ce0525`), so a newer kernel is a
+  (`linux-image-7.4.0-de25-nano-202612210149-g92d997605dbf`), so a newer kernel is a
   different package and an upgrade would not install it. `linux-image-de25-nano` depends
   on the newest, as Debian's `linux-image-arm64` does, and on `de25-nano-u-boot` 0.5 or
   later, whose boot script finds these kernels' device tree (under `altera/`). Its version
-  is the kernel package's with a dot, 7.4.0~rc4+202611260601.1: the kernel's version, the
+  is the kernel package's with a dot, 7.4.0+202612210149.3: the kernel's version, the
   time of its source's last commit, and `KERNEL_REVISION` from `kernel/build.sh`
   ([kernel/README.md](../kernel/README.md)). The image marks the kernel as installed
   automatically, so `apt autoremove` takes away old kernels once a newer one is installed;
@@ -177,10 +177,6 @@ It refuses unless the tree has nothing uncommitted and its commit is on `origin/
 `apt/packages` is `origin/main`'s, the tag is not used yet, every published release is listed
 (or named in `apt/not-listed`), `check-versions.sh` passes, and `apt/check --candidate`
 passes on the list as it will be.
-
-The first release after release 0.4 has to carry the kernel and its headers: the headers are
-not listed yet, and `linux-headers-de25-nano` is new, so a release of packages alone names
-`linux-image-de25-nano linux-headers-de25-nano` among the new.
 
 The procedure, for a release of U-Boot alone (a release with an image is the same without
 `NEW`, and ends by marking it "Latest"):

@@ -10,7 +10,7 @@
 #
 # Each way of upgrading starts from a fresh copy of the old card, with its FAT partition
 # mounted at /boot/firmware, and its own /dev with no flash device:
-#   documented         as install.md says: the keyring package, linux-image-de25-nano, full-upgrade;
+#   documented         the keyring package, linux-image-de25-nano, full-upgrade;
 #                      then autoremove, and the old kernel removed
 #   full-upgrade-only  full-upgrade without installing linux-image-de25-nano first
 #   by-hand            apt install of all the .deb files
