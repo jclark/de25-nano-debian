@@ -36,32 +36,6 @@ and says other distributions may work.
 
 ## Source
 
-- TF-A: `https://github.com/altera-fpga/arm-trusted-firmware`, branch `socfpga_v2.15.0`,
-  commit `09c4dc662881`, built with `SOCFPGA_UART_CONFIG=1` and with
-  `tf-a-cmd-desc-wrap.patch` and `tf-a-tsn-global.patch`. Only its BL31 is used: it stays resident at EL3, and Linux and
-  U-Boot reach the chip's Secure Device Manager (SDM) through it.
-  - Up to release 0.2 this was Terasic's `de25-nano-v2.12.0` (`580dcb5c4e10`). Its BL31
-    answers the mainline kernel's service layer wrongly: a poll of a request the SDM has not
-    finished returns an error, so the kernel reuses that request's job ID and every reading of
-    the SDM's voltage and temperature sensors (`socfpga_hwmon`) is the previous channel's;
-    and FPGA configuration and sensor reads take each other's replies, after which a soft
-    reboot hangs until a power cycle. Both are fixed in Altera's tree. Found by nixos-fpga
-    (`https://github.com/A-H-Technology/nixos-fpga`, `terasic/de25-nano/README.md`, "BL31");
-    the shifted readings were seen on a board here too.
-  - `SOCFPGA_UART_CONFIG=1`: the board's console is UART1. Terasic's tree has that fixed;
-    Altera's defaults to UART0, which is held in reset, and BL31 then hangs silently.
-  - `tf-a-cmd-desc-wrap.patch`, from nixos-fpga (MIT; the notice is in the file): BL31's
-    search for a free command descriptor never wraps around, so once a scan finds the last
-    two slots busy every later SDM request fails until a reboot. Still in Altera's and
-    upstream TF-A.
-  - `tf-a-tsn-global.patch`, added here: BL31 lets Linux and U-Boot reach the System
-    Manager's registers only from a list, and on Agilex 5 the list leaves out TSN_GLOBAL
-    (0x40), whose `ptp_clk_sel` bit chooses the PTP reference clock from the FPGA for the
-    EMACs. The patch adds it to the list. Linux already makes this choice on earlier
-    SoCs: for Cyclone V and Arria V, `dwmac-socfpga` sets the equivalent bit when the MAC's
-    device tree node has `altr,f2h_ptp_ref_clk`, a property in the kernel's binding; on
-    Agilex 5 the bit moved to TSN_GLOBAL, and the property can only be acted on with this
-    register in the list.
 - U-Boot: `https://github.com/terasic/u-boot-socfpga`, branch `de25-nano-v2025.01`, commit
   `d0f8813fd6bf`. It is U-Boot 2025.01 with Altera's and Terasic's additions.
 - Added here: `de25-nano.fragment`, merged into Terasic's `socfpga_agilex5_de25_nano_defconfig`. Its
@@ -117,6 +91,36 @@ and says other distributions may work.
 
 Why Terasic's U-Boot and not mainline U-Boot: the SPL of a factory board is built from this
 source at this commit, and the U-Boot on the card has to work with the SPL in the flash.
+
+### TF-A
+
+`https://github.com/altera-fpga/arm-trusted-firmware`, branch `socfpga_v2.15.0`,
+commit `09c4dc662881`, built with `SOCFPGA_UART_CONFIG=1` and with
+`tf-a-cmd-desc-wrap.patch` and `tf-a-tsn-global.patch`. Only its BL31 is used: it stays resident at EL3, and Linux and
+U-Boot reach the chip's Secure Device Manager (SDM) through it.
+
+- Up to release 0.2 this was Terasic's `de25-nano-v2.12.0` (`580dcb5c4e10`). Its BL31
+  answers the mainline kernel's service layer wrongly: a poll of a request the SDM has not
+  finished returns an error, so the kernel reuses that request's job ID and every reading of
+  the SDM's voltage and temperature sensors (`socfpga_hwmon`) is the previous channel's;
+  and FPGA configuration and sensor reads take each other's replies, after which a soft
+  reboot hangs until a power cycle. Both are fixed in Altera's tree. Found by nixos-fpga
+  (`https://github.com/A-H-Technology/nixos-fpga`, `terasic/de25-nano/README.md`, "BL31");
+  the shifted readings were seen on a board here too.
+- `SOCFPGA_UART_CONFIG=1`: the board's console is UART1. Terasic's tree has that fixed;
+  Altera's defaults to UART0, which is held in reset, and BL31 then hangs silently.
+- `tf-a-cmd-desc-wrap.patch`, from nixos-fpga (MIT; the notice is in the file): BL31's
+  search for a free command descriptor never wraps around, so once a scan finds the last
+  two slots busy every later SDM request fails until a reboot. Still in Altera's and
+  upstream TF-A.
+- `tf-a-tsn-global.patch`, added here: BL31 lets Linux and U-Boot reach the System
+  Manager's registers only from a list, and on Agilex 5 the list leaves out TSN_GLOBAL
+  (0x40), whose `ptp_clk_sel` bit chooses the PTP reference clock from the FPGA for the
+  EMACs. The patch adds it to the list. Linux already makes this choice on earlier
+  SoCs: for Cyclone V and Arria V, `dwmac-socfpga` sets the equivalent bit when the MAC's
+  device tree node has `altr,f2h_ptp_ref_clk`, a property in the kernel's binding; on
+  Agilex 5 the bit moved to TSN_GLOBAL, and the property can only be acted on with this
+  register in the list.
 
 ## Commands
 
