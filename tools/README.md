@@ -75,6 +75,25 @@ lossless but is exactly repeatable; the comment at the top of the script says wh
 to a picture and how the test allows for it. Its limits: it sees 5 frames a second of the
 board's 60, and it tests the whole path, cable and capture device included.
 
+### Bit for bit, on an HDLCD core
+
+`hdmi-exact-test.py` needs a capture device that gives uncompressed 24-bit RGB. It is written
+for a MacroSilicon USB 3 device (USB ID `345f:2132`) on a USB 3 port, which passes 1080p60 on
+unchanged. It can run on any machine that reaches both the board and the machine with the
+capture device by ssh. Both need `python3`; nothing is installed on either.
+
+```
+python3 hdmi-exact-test.py BOARD CAPTURE modes            # random pictures in each mode
+python3 hdmi-exact-test.py BOARD CAPTURE patterns         # 1080p60: each data wire alone, all together
+python3 hdmi-exact-test.py BOARD CAPTURE switch           # 1080p60 again after each other mode
+python3 hdmi-exact-test.py BOARD CAPTURE flip 10          # a different picture on every frame
+python3 hdmi-exact-test.py BOARD CAPTURE soak 300 --load  # 1080p60 with the board's memory busy
+```
+
+It sets the modes and flips buffers through DRM, so it needs the HDLCD driver, and compares
+every bit of every captured frame. The console comes back at the end. The capture device
+rescales 1080p24, 1080p48 and 720p100, so `modes` leaves those out.
+
 ## Fan
 
 ```
