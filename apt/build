@@ -102,7 +102,6 @@ if [ -n "$prev" ]; then
 fi
 
 cp "$key" de25-nano-archive.asc
-krf=$(sed -n 's/^Filename: \(pool\/main\/de25-nano-archive-keyring_.*\)/\1/p' "$pk")
 cat > index.html <<EOF
 <!doctype html>
 <html lang="en">
@@ -114,12 +113,7 @@ cat > index.html <<EOF
 <a href="https://github.com/jclark/de25-nano-debian">de25-nano-debian</a>: the kernel,
 U-Boot, the HPS image, the base core and <code>de25-fpga</code>, and packages that build
 on them.</p>
-<p>A card written from a release has this archive set up already. On a card written from
-release 0.2, download <a href="$krf">the keyring package</a> to the board, then:</p>
-<pre>sudo apt install ./${krf##*/}
-sudo apt update
-sudo apt install linux-image-de25-nano
-sudo apt full-upgrade</pre>
+<p>A card written from a release has this archive set up already.</p>
 <p>The source: <code>$archive_url/ $suite main</code>, signed with
 <a href="de25-nano-archive.asc">this key</a>.</p>
 <h2>The packages</h2>

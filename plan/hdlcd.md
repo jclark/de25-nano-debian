@@ -134,7 +134,7 @@ Stage two, on top:
   place in the chip; each line starts at its own address (base plus line times pitch), which
   need not be a multiple of a word. This is the large piece of logic of stage two.
 - The HDLCD registers occupy the first 0x250 bytes of a 1 KiB window at 0x20010400
-  behind the lightweight bridge, clear of eth0's clock controller at 0x20010100.
+  behind the lightweight bridge, clear of EMAC0's PTP clock controller at 0x20010100.
 - HDLCD takes interrupt line 31 on every core. Derived designs can use lines 0 to 30.
 - What the video block does when it runs out of data stays (late words black, the picture
   going on in the same frame), and is what raises HDLCD's underrun interrupt. With a memory

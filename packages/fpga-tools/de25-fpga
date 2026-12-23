@@ -9,7 +9,7 @@
 #   de25-fpga disable                     load no core from the next boot on
 #   de25-fpga flash-write [--yes] [NAME]  write the HPS image NAME to the flash
 #   de25-fpga flash-restore [--yes] [FILE]  write saved flash contents back
-#   de25-fpga set eth0-clock CLOCK        from the next boot on, eth0's PTP clock: internal,
+#   de25-fpga set emac0-clock CLOCK       from the next boot on, EMAC0's PTP clock: internal,
 #                                         its own (the default); board, made by the FPGA from
 #                                         the board clock; or jp1-1, jp1-3, jp2-1, jp2-3, made
 #                                         by the FPGA from a 10 MHz input on that pin
@@ -30,14 +30,17 @@
 #   /boot/firmware                    the FAT partition: what U-Boot uses (u-boot.itb, boot.scr,
 #                                     the selected core as fpga.rbf, its name in fpga-core.txt),
 #                                     and the files of a flash write
-#   /boot/firmware/eth0-clock.txt     what the FPGA makes eth0's PTP clock from (eth0_clock=board
-#                                     or a pin); without it, eth0 uses its own clock. Read by
-#                                     U-Boot's script, which writes what came of it in
-#                                     eth0-clock-result.txt beside it
-#   /boot/dtbo/eth0-fpga-clock.dtbo   with eth0-clock.txt: tells Linux to take eth0's PTP clock
-#                                     from the FPGA
+#   /boot/firmware/emac0-clock.txt    what the FPGA makes EMAC0's PTP clock from
+#                                     (emac0_clock=board or a pin); without it, EMAC0 uses its
+#                                     own clock. Read by U-Boot's script, which writes what came
+#                                     of it in emac0-clock-result.txt beside it
+#   /boot/dtbo/emac0-fpga-clock.dtbo  with emac0-clock.txt: tells Linux to take EMAC0's PTP
+#                                     clock from the FPGA
 #   /boot/dtbo/fpga.dtbo              the selected core's overlay, where the boot menu finds it
 #   /dev/mtd0                         the flash, when the chip has handed it to the SoC
+#
+# EMAC0 is the SoC's first Ethernet MAC. The board's Ethernet port is connected to it.
+# Nothing here depends on the name of its network interface (end0 on a card from the image).
 #
 # A core image loads only on an HPS image with the same HPS IO hash: the chip compares the
 # hash in the core's IO section with the one in the HPS image in the flash, and a core that it
@@ -66,10 +69,10 @@ request=$fat/write-on-boot.rpd
 request_txt=$fat/write-on-boot.txt
 failed=$fat/write-on-boot-failed.txt
 selected_txt=$fat/fpga-core.txt
-eth0_txt=$fat/eth0-clock.txt
-eth0_result=$fat/eth0-clock-result.txt
-eth0_dtbo=$dtbo/eth0-fpga-clock.dtbo
-eth0_dtbo_lib=$lib/eth0-fpga-clock.dtbo
+emac0_txt=$fat/emac0-clock.txt
+emac0_result=$fat/emac0-clock-result.txt
+emac0_dtbo=$dtbo/emac0-fpga-clock.dtbo
+emac0_dtbo_lib=$lib/emac0-fpga-clock.dtbo
 flash_bytes=16777216
 yes=no
 
@@ -257,11 +260,13 @@ card_matches() { # the card has the installed u-boot.itb and boot.scr
     cmp -s "$uboot_dir/u-boot.itb" "$fat/u-boot.itb" && cmp -s "$uboot_dir/boot.scr" "$fat/boot.scr"
 }
 card_put() {    # put them there, keeping the U-Boot that was there
+    emac0_take_over_start
     if [ -f "$fat/u-boot.itb" ] && ! cmp -s "$uboot_dir/u-boot.itb" "$fat/u-boot.itb"; then
         cp "$fat/u-boot.itb" "$fat/u-boot-previous.itb"
     fi
     put "$uboot_dir/u-boot.itb" "$fat/u-boot.itb" "$uboot_dir/boot.scr" "$fat/boot.scr"
     sync
+    emac0_take_over_finish
 }
 remove_request() { rm -f "$request" "$request.new" "$request_txt" "$failed"; }
 mtd_write() {    # mtd_write FILE: write and verify, from Linux
@@ -332,7 +337,7 @@ then unplug the power and plug it in again. Do not just reboot."
     fi
 }
 
-# ---- eth0's PTP clock (how-it-works.md, "eth0's PTP clock from the FPGA")
+# ---- EMAC0's PTP clock (how-it-works.md, "EMAC0's PTP clock from the FPGA")
 
 clock_words() { # clock_words jp1-3: the 10 MHz on JP1 pin 3; board: the board clock
     case $1 in
@@ -341,45 +346,95 @@ clock_words() { # clock_words jp1-3: the 10 MHz on JP1 pin 3; board: the board c
     *) echo "$1" ;;
     esac
 }
-eth0_setting() {    # what eth0-clock.txt names, or internal
-    if [ -f "$eth0_txt" ]; then
-        v=$(sed -n 's/^eth0_clock=//p' "$eth0_txt" | head -n 1)
+emac0_setting() {    # what emac0-clock.txt names, or internal
+    if [ -f "$emac0_txt" ]; then
+        v=$(sed -n 's/^emac0_clock=//p' "$emac0_txt" | head -n 1)
         echo "${v:-board}"
     else
         echo internal
     fi
 }
-eth0_on_fpga() {    # Linux was told to take eth0's PTP clock from the FPGA
+emac0_iface() {     # the name of EMAC0's network interface, whatever it has been given
+    for n in "$root"/sys/bus/platform/devices/10810000.ethernet/net/*; do
+        [ -e "$n" ] && { echo "${n##*/}"; return 0; }
+    done
+    return 0
+}
+emac0_on_fpga() {    # Linux was told to take EMAC0's PTP clock from the FPGA
     a=$(tr -d '\000' < "$root/proc/device-tree/aliases/ethernet0" 2>/dev/null) || return 1
     [ -n "$a" ] && [ -e "$root/proc/device-tree$a/altr,f2h_ptp_ref_clk" ]
 }
-kernel_log() {      # this boot's kernel messages, if they can be read
-    if [ -n "$root" ]; then cat "$root/kernel.log" 2>/dev/null || :
-    else journalctl -k -b -q --no-pager 2>/dev/null || dmesg 2>/dev/null || :
+# Release 0.3.1 named the setting after an interface: eth0-clock.txt (eth0_clock=...), the
+# overlay eth0-fpga-clock.dtbo, and eth0-clock-result.txt, which its boot script read and
+# wrote. Whenever the boot script is put on the card, a setting under those names is taken
+# over in two steps, so that whichever boot script is on the card finds its own: before the
+# write, the new names are added beside the old; after it, the old are removed. An overlay
+# goes over only with its setting: one left without (an interrupted set) is dropped.
+old_txt=$fat/eth0-clock.txt
+old_result=$fat/eth0-clock-result.txt
+old_dtbo=$dtbo/eth0-fpga-clock.dtbo
+uboot_redo() {      # the command that puts the installed U-Boot on the card, and finishes the move
+    # dpkg-reconfigure refuses a package that is not fully configured, which is what a
+    # failed write to the card leaves; dpkg --configure -a then runs the hook again.
+    case $(dpkg-query -W -f='${Status}' de25-nano-u-boot 2>/dev/null) in
+    *" installed") echo "sudo dpkg-reconfigure de25-nano-u-boot" ;;
+    *" not-installed"|*" config-files"|"") echo "sudo apt install de25-nano-u-boot" ;;
+    *) echo "sudo dpkg --configure -a" ;;
+    esac
+}
+card_reads_emac0() { # the boot script on the card reads emac0-clock.txt (de25-nano-u-boot 0.8 on)
+    grep -a -q -F emac0-clock.txt "$fat/boot.scr" 2>/dev/null
+}
+emac0_take_over_start() {
+    [ -f "$old_txt" ] || return 0
+    if [ ! -f "$emac0_txt" ]; then
+        v=$(sed -n 's/^eth0_clock=//p' "$old_txt" | head -n 1)
+        printf 'emac0_clock=%s\n' "${v:-board}" > "$emac0_txt.new"
+        sync
+        mv "$emac0_txt.new" "$emac0_txt"
+        sync
+    fi
+    if [ -f "$old_dtbo" ]; then
+        [ -f "$emac0_dtbo" ] || put "$emac0_dtbo_lib" "$emac0_dtbo"
+        menu_update
     fi
 }
-eth0_status() {
-    set_to=$(eth0_setting)
+emac0_take_over_finish() {
+    [ -f "$old_txt" ] || [ -f "$old_dtbo" ] || [ -f "$old_result" ] || return 0
+    # Only once the boot script on the card reads the new names: the U-Boot put there may be an
+    # older one, during an interrupted upgrade.
+    card_reads_emac0 || return 0
+    had=no; [ ! -f "$old_txt" ] || had=yes
+    rm -f "$old_dtbo" "$old_result"
+    sync
+    menu_update
+    rm -f "$old_txt"
+    sync
+    [ "$had" = no ] || echo "de25-fpga: the eth0-clock setting has been renamed emac0-clock."
+}
+emac0_status() {
+    set_to=$(emac0_setting)
+    i=$(emac0_iface)
     case $set_to in
-    internal) echo "eth0 clock setting: internal (eth0's own clock)" ;;
-    board|jp[12]-[13]) echo "eth0 clock setting: $set_to (made by the FPGA from $(clock_words "$set_to"))" ;;
-    *) echo "eth0 clock setting: $set_to: not a clock; U-Boot uses the board clock (de25-fpga set eth0-clock CLOCK)" ;;
+    internal) echo "EMAC0${i:+ ($i)} PTP clock setting: internal (EMAC0's own clock)" ;;
+    board|jp[12]-[13]) echo "EMAC0${i:+ ($i)} PTP clock setting: $set_to (made by the FPGA from $(clock_words "$set_to"))" ;;
+    *) echo "EMAC0${i:+ ($i)} PTP clock setting: $set_to: not a clock; U-Boot uses the board clock (de25-fpga set emac0-clock CLOCK)" ;;
     esac
-    if [ "$set_to" != internal ] && [ ! -f "$eth0_dtbo" ]; then
-        echo "  ($eth0_dtbo is missing: run de25-fpga set eth0-clock $set_to again)"
-    elif [ "$set_to" = internal ] && [ -f "$eth0_dtbo" ]; then
-        echo "  ($eth0_dtbo was left behind: run de25-fpga set eth0-clock internal again)"
+    if [ "$set_to" != internal ] && [ ! -f "$emac0_dtbo" ]; then
+        echo "  ($emac0_dtbo is missing: run de25-fpga set emac0-clock $set_to again)"
+    elif [ "$set_to" = internal ] && [ -f "$emac0_dtbo" ]; then
+        echo "  ($emac0_dtbo was left behind: run de25-fpga set emac0-clock internal again)"
     fi
-    # What U-Boot found: eth0_clock_result=<state> <source> <pin> <pin result> [<count>], left
+    # What U-Boot found: emac0_clock_result=<state> <source> <pin> <pin result> [<count>], left
     # by a boot with the setting (and removed by one without it).
     state=; src=; pin=; pres=; cnt=
-    if [ -f "$eth0_result" ]; then
-        set -- $(sed -n 's/^eth0_clock_result=//p' "$eth0_result")
+    if [ -f "$emac0_result" ]; then
+        set -- $(sed -n 's/^emac0_clock_result=//p' "$emac0_result")
         state=${1:-}; src=${2:-}; pin=${3:-}; pres=${4:-}
         [ -z "${5:-}" ] || cnt=$(printf '%d' "$5" 2>/dev/null) || cnt=
         set --
     fi
-    if ! eth0_on_fpga; then
+    if ! emac0_on_fpga; then
         why="its own"
         [ "$state" != no-core ] || why="its own: no core was loaded"
     else
@@ -391,7 +446,7 @@ eth0_status() {
         *) why="the FPGA's (what U-Boot found is not known)" ;;
         esac
     fi
-    echo "eth0 clock at this boot: $why"
+    echo "EMAC0 PTP clock at this boot: $why"
     case $pres in
     no-signal) echo "  (no 10 MHz on $(clock_words "$pin" | sed 's/^the 10 MHz on //'): ${cnt:-?} edges in 10 ms, 10 MHz gives 100000)" ;;
     no-lock)   echo "  (the PLL did not lock on $(clock_words "$pin" | sed 's/^the 10 MHz on //'))" ;;
@@ -399,26 +454,12 @@ eth0_status() {
     esac
     case $state in
     failed|no-answer|no-block)
-        echo "  (eth0's PTP clock is not counting a proper clock: run de25-fpga set eth0-clock internal, then reboot)" ;;
+        echo "  (EMAC0's PTP clock is not counting a proper clock: run de25-fpga set emac0-clock internal, then reboot)" ;;
     *) ;;
     esac
-    # The System Manager's ptp_clk_sel, one bit for all the MACs, is cleared by a cold reset of
-    # the SoC, which an ordinary reboot is on this board. After a warm reset (one Linux was
-    # told to make with reboot=warm, say) from a boot that used the FPGA's clock, eth0 counts
-    # the FPGA's clock input although nothing asked for it, at the wrong rate. dwmac-socfpga
-    # says so when it starts.
-    log=$(kernel_log)
-    if [ -z "$log" ]; then
-        echo "  (run status with sudo to see whether eth0's clock select is left from an earlier boot)"
-    elif ! eth0_on_fpga && echo "$log" | grep -q 'PTP reference clock is from the FPGA, but altr,f2h_ptp_ref_clk is not set'; then
-        cat <<EOF
-
-eth0's PTP clock is on the FPGA's clock input, left selected by an earlier
-boot, but nothing asked for it at this boot: eth0's PTP clock (its PHC) runs
-at the wrong rate. A cold reset clears the select: an ordinary reboot
-    sudo reboot
-(not a warm one), or a power cycle.
-EOF
+    if [ -f "$old_txt" ]; then
+        echo "  (The card still has an eth0-clock setting, which has not yet been renamed emac0-clock."
+        echo "   To finish the upgrade, run: $(uboot_redo))"
     fi
 }
 
@@ -691,38 +732,48 @@ and plug it in again. Do not just reboot.
 EOF
         fi
     fi
-    eth0_status
+    emac0_status
     ;;
 set)
     case $setting in
-    eth0-clock) ;;
-    *) fail "no setting $setting: the only one is eth0-clock" ;;
+    emac0-clock) ;;
+    *) fail "no setting $setting: the only one is emac0-clock" ;;
     esac
     case $arg in
     internal|board|jp1-1|jp1-3|jp2-1|jp2-3) ;;
-    *) fail "eth0-clock is internal, board, jp1-1, jp1-3, jp2-1 or jp2-3, not $arg" ;;
+    *) fail "emac0-clock is internal, board, jp1-1, jp1-3, jp2-1 or jp2-3, not $arg" ;;
     esac
-    need_root set eth0-clock "$arg"
+    need_root set emac0-clock "$arg"
     need_fat
+    # The boot script on the card must be one that reads emac0-clock.txt (from de25-nano-u-boot
+    # 0.8 on; the script is text).
+    if [ "$arg" != internal ] && ! card_reads_emac0; then
+        fail "the boot script on the SD card is older than de25-nano-u-boot 0.8 and does not read this setting. First run: $(uboot_redo)"
+    fi
+    # In an order that, if it stops part-way, never leaves Linux told to take the FPGA's clock
+    # while the boot script does not have the core make it: the overlays go first and the
+    # settings last; a new setting is written before its overlay.
     if [ "$arg" = internal ]; then
-        rm -f "$eth0_txt" "$eth0_txt.new" "$eth0_dtbo" "$eth0_dtbo.new"
+        rm -f "$emac0_dtbo" "$emac0_dtbo.new" "$old_dtbo"
         sync
         menu_update
-        echo "From the next boot on, eth0 uses its own PTP clock."
+        rm -f "$emac0_txt" "$emac0_txt.new" "$old_txt" "$old_result"
+        sync
+        echo "From the next boot on, EMAC0 uses its own PTP clock."
     else
-        [ -f "$eth0_dtbo_lib" ] || fail "no $eth0_dtbo_lib: reinstall de25-nano-fpga-tools"
+        [ -f "$emac0_dtbo_lib" ] || fail "no $emac0_dtbo_lib: reinstall de25-nano-fpga-tools"
+        printf 'emac0_clock=%s\n' "$arg" > "$emac0_txt.new"
+        sync
+        mv "$emac0_txt.new" "$emac0_txt"
+        sync
         mkdir -p "$dtbo"
-        put "$eth0_dtbo_lib" "$eth0_dtbo"
-        printf 'eth0_clock=%s\n' "$arg" > "$eth0_txt.new"
-        sync
-        mv "$eth0_txt.new" "$eth0_txt"
-        sync
+        put "$emac0_dtbo_lib" "$emac0_dtbo"
         menu_update
         if [ "$arg" = board ]; then
-            echo "From the next boot on, eth0's PTP clock is made by the FPGA from the board clock."
+            echo "From the next boot on, EMAC0's PTP clock is made by the FPGA from the board clock."
         else
             cat <<EOF
-From the next boot on, eth0's PTP clock is made by the FPGA from a 10 MHz
+From the next boot on, EMAC0's PTP clock is made by the FPGA from a 10 MHz
 input on $(clock_words "$arg" | sed 's/^the 10 MHz on //'), if U-Boot finds one there and the PLL locks on it; if
 not, from the board clock, and U-Boot says why.
 EOF
@@ -744,7 +795,11 @@ hook)
         # The U-Boot package was installed or upgraded: put its u-boot.itb and boot.scr on
         # the card. They work on whatever the flash holds.
         [ -f "$uboot_dir/u-boot.itb" ] && [ -f "$uboot_dir/boot.scr" ] || exit 0
-        card_matches && exit 0
+        if card_matches; then
+            emac0_take_over_start
+            emac0_take_over_finish
+            exit 0
+        fi
         card_put
         echo "de25-fpga: U-Boot on the SD card has been updated and is used from the next boot."
         ;;

@@ -1,100 +1,113 @@
 # The APT archive
 
-`https://jclark.github.io/de25-nano-debian/`, suite `trixie`, component `main`, served by
-GitHub Pages. A card is set up to use it (package `de25-nano-archive-keyring`), so a board
-is brought up to date with `sudo apt update && sudo apt full-upgrade`.
+The archive is served by GitHub Pages at `https://jclark.github.io/de25-nano-debian/`,
+with suite `trixie` and component `main`.
+SD card images ship with `de25-nano-archive-keyring`,
+which configures this APT source and its signing key.
+Boards update with `sudo apt update && sudo apt full-upgrade`.
 
 ## What is in it
 
-Exactly the `.deb` files listed in [`packages`](packages), one line each:
+The archive contains exactly the `.deb` files listed in [`packages`](packages), one per line:
 
 ```
-de25-nano-u-boot   0.6   jclark/de25-nano-debian   v0.3.1   de25-nano-u-boot_0.6_arm64.deb   91c0…
+de25-nano-u-boot   0.6   jclark/de25-nano-debian   v0.3.1   de25-nano-u-boot_0.6_arm64.deb   91c0...
 ```
 
-the package and its version, the repository and the release tag it is an asset of, the
-asset's name, and its SHA-256. The `.deb` files live in ordinary GitHub releases: this
-repository's, or another repository's (a board design built on this one, say). Nothing
-else is in the archive. The list is changed only with `apt/add` and `apt/remove`, and a
-push to `main` that changes it is what changes the archive, and with it every board.
+Columns are package name, version, GitHub repository, release tag, asset filename and SHA-256 checksum.
+The `.deb` files live as normal GitHub release assets,
+either in this repository or in another repository such as a derived board design.
+Nothing else enters the archive.
+Always edit the list using `apt/add` and `apt/remove`.
+Pushing a change to `main` republishes the archive and makes it live for all boards.
 
-The rules, which `apt/check` enforces:
+`apt/check` enforces these rules:
 
-- Each package is listed once: the archive holds one version of each.
-- A listed release is published (not a draft or a pre-release) and immutable, so its assets
-  cannot change, and GitHub's SHA-256 for the asset is the listed one.
-- The packages every board needs are listed, and exactly one kernel package: the one
-  `linux-image-de25-nano` depends on, at that version. (A module package from another
-  repository is built for one kernel, so a new kernel is listed together with the module
-  built for it.)
-- Every dependency of a listed package on one of this project's packages is met by a listed
-  one; no `Breaks` or `Conflicts` hits a listed one; no two packages ship the same file; and
-  apt itself (a dry run, for arm64 trixie with Debian's archive) installs every listed
-  package that nothing else depends on, all together and each alone.
-- Over the whole history of the list: a package's version never goes below one listed
-  before; a package and version has one SHA-256, ever, so a version once listed cannot come
-  back with other contents; and a package comes from one repository, unless a commit says
+- Each package appears at most once: the archive serves a single version of each package.
+- Every referenced release is published, rather than a draft or pre-release, and immutable,
+  and its asset SHA-256 on GitHub matches the listed checksum.
+- All packages required by every board are present,
+  along with exactly one kernel package matching the version `linux-image-de25-nano` depends on,
+  and, when `linux-headers-de25-nano` is listed, exactly the headers package it depends on,
+  which must be the listed kernel's.
+  Out-of-tree module packages from derived repositories target a specific kernel,
+  so a kernel bump is listed together with its matching module packages.
+- Every dependency on one of this project's packages is satisfied within the list.
+  No `Breaks` or `Conflicts` clashes with a listed package, and no two packages ship the same file.
+  An `apt` dry run for arm64 `trixie` against Debian's archive must be able to install
+  every listed package that nothing else depends on,
+  both all together and each alone.
+- Across the full git history of `packages`, versions never decrease.
+  A given `(package, version)` pair keeps the same SHA-256 forever,
+  so a version can never reappear with different contents.
+  A package stays with the same source repository unless a commit message includes
   `apt: move <package> to <repository>`.
 
-apt never downgrades, so a bad package is undone by a higher version: the fix, or the old
-contents under a new version. Taking a package out of the list only stops new installs.
+Because `apt` never downgrades automatically, a bad package must be superseded by a higher version,
+either with a fix or with the previous contents bumped to a new version.
+Removing a package from `packages` only prevents new installations.
 
 ## The commands
 
-| | |
+| Command | Description |
 |---|---|
-| `apt/add [-R REPOSITORY] TAG…` | List the `.deb` files of those releases (of this repository unless `-R`): new packages are added, older versions replaced, the kernel package no longer depended on dropped. Refused, as a whole, if a version is lower than the listed one, or the same with other contents. |
-| `apt/remove PACKAGE…` | Take packages out. |
-| `apt/check` | Check the list (`--candidate DIR`: as it would be with the `.deb` files in `DIR`, before they are released; `make release` does that). |
-| `apt/build [--sign] DIR` | Make the archive from the list: what the workflow deploys. |
-| `apt/test.sh` | Test the commands against a stand-in for GitHub. |
+| `apt/add [-R REPOSITORY] TAG...` | Add the `.deb` assets from the given release tags, from this repository unless `-R` is specified: adds new packages, updates existing ones and drops any kernel package no longer depended on. Fails atomically if any version goes backwards or reuses a version with different contents. |
+| `apt/remove PACKAGE...` | Remove packages from `packages`. |
+| `apt/check` | Validate `packages`. With `--candidate DIR`, checks how the list would look with the `.deb` files in `DIR` before publishing a release; `make release` runs this. |
+| `apt/build [--sign] DIR` | Build the APT archive directory from `packages`; run by the deploy workflow. |
+| `apt/test.sh` | Run the test suite against a local mock of GitHub. |
 
-`apt/add` and `apt/remove` change `apt/packages` only if `apt/check` passes on the result,
-and only in the working tree: commit and push it yourself. Files are kept by their SHA-256 in
-`work/apt-cache/`. They need `gh` (signed in), `git`, `dpkg-deb` (or Docker), and Docker and
-the network for apt's dry run.
+`apt/add` and `apt/remove` only update `apt/packages` in the working tree if `apt/check` passes.
+You commit and push the change yourself.
+Downloaded `.deb` files are cached by SHA-256 in `work/apt-cache/`.
+Running these commands requires an authenticated `gh`, `git`, `dpkg-deb` or Docker,
+plus Docker and network access for the `apt` dry run.
 
-`not-listed` names this repository's releases whose `.deb` files are on purpose not in the
-archive (those from before it was made this way). `make release` refuses while a published
-release is neither listed nor named there.
+`not-listed` records releases of this repository whose `.deb` files are intentionally omitted from the archive
+because they predate it.
+`make release` refuses to proceed if any published release is neither listed in `packages` nor named in `not-listed`.
 
 ## The workflow
 
-`.github/workflows/apt-archive.yml` runs when a push to `main` changes anything here, the
-keyring, or the workflow, and by hand (`gh workflow run apt-archive.yml`). It takes the tip
-of `main`, whatever commit started it, runs `apt/check`, makes the archive with
-`apt/build --sign`, and deploys it to Pages, unless `main` has moved on meanwhile (its own
-run deploys that). Any failure leaves the live archive as it was. An empty list deploys
-nothing.
+`.github/workflows/apt-archive.yml` runs on any push to `main` touching `apt/`, the keyring or the workflow file.
+It can also be triggered manually with `gh workflow run apt-archive.yml`.
+Regardless of which commit triggered it, the job checks out the current tip of `main`,
+runs `apt/check`, builds the signed archive with `apt/build --sign` and deploys it to GitHub Pages,
+unless `main` has moved on in the meantime so the newer run deploys instead.
+Any failure leaves the live archive untouched.
+An empty `packages` list deploys nothing.
 
-Each file is taken from its release, or if the release no longer has it, from the live
-archive; either way it must have the listed SHA-256. The pool names files from their own
-fields (`<package>_<version>_<arch>.deb`), whatever the asset is called; asset names have no
-`~` or `+`, which GitHub renames. The pool also keeps, unindexed, the files of the list
-before this one: Pages is cached for up to ten minutes, and a board whose index is that old
-still finds its files. (A board that gets "Hash Sum mismatch" in those minutes runs
-`apt update` again.)
+Each `.deb` is fetched from its GitHub release, falling back to the live archive if the release asset is gone,
+and verified against its listed SHA-256 in either case.
+Pool filenames are derived from package metadata (`<package>_<version>_<arch>.deb`)
+rather than the release asset name.
+Asset names have no `~` or `+`, which GitHub renames.
+The pool also retains unindexed `.deb` files from the immediately preceding list.
+Because GitHub Pages caches the index for up to ten minutes, boards holding an older index can still fetch their files.
+If a board hits a "Hash Sum mismatch" during that window, re-running `apt update` resolves it.
 
 ## The key
 
-The archive is signed with a key whose public part is
-`packages/archive-keyring/de25-nano-archive.asc`, and which the keyring package puts on
-boards. Its main key is kept offline by the maintainer, not in this repository and not on
-GitHub. The workflow has only a signing subkey, without a passphrase, in the repository
-secret `APT_SIGNING_KEY`. `apt/build` checks the signatures against both the public key
-here and the one in the listed keyring package. To extend the subkey's expiry date or
-replace it, the main key is needed: export the public key again into
-`packages/archive-keyring/`, raise `KEYRING_VERSION`, release and list the keyring package
-before the old date passes, and set the secret again from the changed key.
+The archive is signed by a key whose public half lives at `packages/archive-keyring/de25-nano-archive.asc`
+and is installed on boards by `de25-nano-archive-keyring`.
+The maintainer keeps the primary key offline, never in this repository or on GitHub.
+The workflow only holds a passphrase-free signing subkey in the `APT_SIGNING_KEY` repository secret.
+`apt/build` verifies generated signatures against both the public key in the repository
+and the one inside the listed keyring package.
+Extending the subkey's expiry or rotating it requires the offline primary key:
+export the updated public key into `packages/archive-keyring/`, bump `KEYRING_VERSION`,
+release and list the new keyring package before the old subkey expires,
+then update the `APT_SIGNING_KEY` secret.
 
 ## Another repository's packages
 
-A repository building on this one (a board design with its own SoC settings, core and
-software) releases its `.deb` files in its own releases, made immutable, with names
-starting `de25-nano-` that no other repository uses: for example `de25-nano-hps-image-tic`
-(its own SoC settings, so its own HPS image, beside the base one), `de25-nano-core-tic`, its
-software, and `de25-nano-tic`, which depends on the rest, so that `sudo apt install
-de25-nano-tic` brings in all of it. Its packages say what they need of the base packages,
-with versions; its HPS image, whose SPL must suit the base `u-boot.itb`, says which versions
-of `de25-nano-u-boot` it works with. Into the archive: `apt/add -R <repository> <tag>` here,
-commit, push. Its releases must be public.
+A downstream repository, such as a board design with its own SoC settings, core and software,
+publishes its `.deb` files in its own public, immutable GitHub releases using unique `de25-nano-*` package names.
+For example, a design named `tic` with its own SoC settings might publish
+`de25-nano-hps-image-tic` alongside the base HPS image,
+`de25-nano-core-tic`, its user-space software
+and a metapackage `de25-nano-tic` pulling them all in with `sudo apt install de25-nano-tic`.
+Its packages declare versioned dependencies on whatever base packages they require.
+In particular, its HPS image, whose SPL must suit the base `u-boot.itb`,
+specifies which versions of `de25-nano-u-boot` it works with.
+To publish those packages in the archive, run `apt/add -R <repository> <tag>` here, then commit and push.

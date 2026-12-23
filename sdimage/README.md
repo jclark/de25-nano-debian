@@ -153,7 +153,7 @@ make upgrade-test
 
 A few minutes. `sdimage/upgrade-test.sh` takes release 0.2's card image (or another,
 `OLD=<image>`), and in an arm64 chroot made from it upgrades it to the packages in `out/`,
-six ways: as `install.md` says, with `full-upgrade` alone, by hand, with a core selected,
+six ways: with the keyring package first, with `full-upgrade` alone, by hand, with a core selected,
 without the FPGA packages, and with `apt upgrade`. After each it checks dpkg's state, that
 every boot menu entry finds the board's device tree, that the card has the new U-Boot, and
 `de25-fpga status`. A good run ends with `RESULT: all checks passed`. The chroot has a `/dev`

@@ -83,11 +83,23 @@ if [ -n "$meta" ]; then
     [ "$kernels" = "$want" ] ||
         problem "the kernel listed must be the one linux-image-de25-nano depends on ($want); listed: $(echo $kernels)"
 fi
+# The headers, when listed: those linux-headers-de25-nano depends on, of the kernel listed.
+headers=$(awk '$1 ~ /^linux-headers-/ && $1 != "linux-headers-de25-nano" { print $1 " " $2 }' "$w/list")
+hmeta=$(awk '$1 == "linux-headers-de25-nano" { print $3 }' "$w/have")
+if [ -n "$hmeta" ]; then
+    want=$(dep_of "$hmeta" linux-headers)
+    [ "$headers" = "$want" ] ||
+        problem "the headers listed must be those linux-headers-de25-nano depends on ($want); listed: $(echo $headers)"
+    [ "${want#linux-headers-}" = "${kernels#linux-image-}" ] ||
+        problem "the headers listed ($want) are not those of the kernel listed ($(echo $kernels))"
+elif [ -n "$headers" ]; then
+    problem "headers are listed without linux-headers-de25-nano: $(echo $headers)"
+fi
 
 # ---- Relations between the listed packages. A dependency on one of this project's packages
 # must be met by a listed one (Debian's are left to the dry run); a Breaks or Conflicts must
 # not hit a listed one.
-ours() { case $1 in de25-nano-*|linux-image-*) return 0 ;; *) return 1 ;; esac; }
+ours() { case $1 in de25-nano-*|linux-image-*|linux-headers-*) return 0 ;; *) return 1 ;; esac; }
 met() {     # met NAME [OP VERSION]: a listed package (or one provided) satisfies it
     while read -r hn hv hf; do
         [ "$hn" = "$1" ] || continue
@@ -199,7 +211,7 @@ if [ $resolve = yes ]; then
         [ $needed = yes ] || tops="$tops $p"
     done < "$w/have"
     say "apt's dry run: installing$tops"
-    docker run --rm -v "$w/flat":/candidate:ro debian:trixie sh -euc '
+    docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -v "$w/flat":/candidate:ro debian:trixie sh -euc '
         r=/tmp/r; mkdir -p $r/etc/apt $r/var/lib/apt/lists/partial $r/var/cache/apt/archives/partial $r/var/lib/dpkg
         : > $r/var/lib/dpkg/status
         k=signed-by=/usr/share/keyrings/debian-archive-keyring.gpg

@@ -1,83 +1,86 @@
 # Install
 
-This page is for installing the released card image on a DE25-Nano. Nothing has to be built,
-and no software from Altera is needed.
-
-You need the board with its power supply, a microSD card of 4 GB or more with a card reader,
-and an Ethernet connection to a network with DHCP. Keep the microSD card that came with the
-board as it is: putting it back is how you return to Terasic's system.
+You need the board and its power supply,
+a microSD card of 4 GB or more with a card reader
+and an Ethernet connection to a network with DHCP.
+Nothing has to be built, and no software from Altera is needed.
+Keep the microSD card that came with the board aside and unchanged.
+Putting it back is how you return to Terasic's system.
 
 ## Write the card
 
-Download the card image, `de25-nano-<version>.img.xz`, from the
-[latest release](https://github.com/jclark/de25-nano-debian/releases/latest).
+Download `de25-nano-<version>.img.xz` from the [latest release](https://github.com/jclark/de25-nano-debian/releases/latest).
 
-Write it to the card with [balenaEtcher](https://etcher.balena.io/), which runs on Windows,
-macOS and Linux: choose the downloaded file (it does not need unpacking), choose the card,
-and start. Raspberry Pi Imager does the same job with its "Use custom" choice. On Linux the
-command line works too, with the card's device name in place of `sdX`:
+Write the image to the card using [balenaEtcher](https://etcher.balena.io/) on Windows, macOS or Linux.
+Select the downloaded `.img.xz` file without unpacking it, select the card and start.
+Raspberry Pi Imager works in the same way using its "Use custom" option.
+On Linux you can also write the card from the command line, replacing `sdX` with the card's device name:
 
 ```
 xzcat de25-nano-v*.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync
 ```
 
-If you log in with ssh keys, you can give the card your public keys now. Take the card out
-and put it back in; it shows up as a small drive called `FIRMWARE`. Copy your public key
-file there under the name `authorized_keys`. A file called `hostname`, containing one word,
-names the board; without it the name is `de25-nano`.
+If you log in with ssh keys, you can copy your public keys to the card now.
+Unplug and reinsert the card so it mounts as a small drive named `FIRMWARE`.
+Copy your public key file there under the name `authorized_keys`.
+You can also create a single-word file named `hostname` to set the board's hostname.
+Without it, the hostname is `de25-nano`.
 
 ## Start the board
 
-Put the card in the board, connect Ethernet and plug in the power. The fan is loud at this
-stage. After about a minute the board is on the network. Find its address in your router's
-list of devices, where it appears under its name, and log in as the user `debian`:
+Insert the card into the board, connect Ethernet and plug in power.
+The fan runs loud at this stage.
+After about a minute the board appears on your network.
+Find its IP address in your router's device list under its hostname and log in as `debian`:
 
 ```
 ssh debian@<address>
 ```
 
-With an `authorized_keys` file on the card, your key is accepted and passwords are not.
-Without one, the password is `debian`, and you are asked to choose a new one straight away.
+If you added an `authorized_keys` file, ssh accepts your key and disables password login.
+Otherwise the initial password is `debian`, and you are prompted to change it straight away.
 `sudo` does not ask for a password.
 
-The board is now running Debian with its network port, and that is all: HDMI, the fan
-control and the signals on the 40-pin GPIO headers come with the FPGA's core image, which
-is the next step.
+The board is now running Debian with Ethernet working, and nothing that depends on the FPGA yet.
+HDMI output, fan control and the signals on the 40-pin GPIO headers come from the FPGA core image,
+which is set up in the next step.
 
 ## Select the core
 
-The board's flash chip holds Terasic's own FPGA design. This step replaces the contents of
-the flash, after saving them to the card, so that the board loads the FPGA's core image from
-the card at every boot.
+From the factory, the board's flash holds Terasic's FPGA design.
+Selecting the base core backs up the factory flash contents to the card and replaces them with the HPS image.
+The board then loads the FPGA core image from the card on every boot.
 
 ```
 sudo de25-fpga select base
 sudo reboot
 ```
 
-The first command explains that the flash has to be written for this core and asks for
-confirmation. Nothing is written until the reboot. During the reboot, watch the small LED
-beside the two push-buttons marked `HPS RST` and `HPS KEY`, next to the slide switches:
+The first command explains that the flash needs to be written for this core and asks for confirmation.
+Nothing is written until you reboot.
+During the reboot, watch the small LED next to the `HPS RST` and `HPS KEY` push-buttons, beside the slide switches:
 
 | LED | Meaning |
 |---|---|
-| One second on, one second off | Working. Leave the power connected. |
-| Steady on | Finished. Unplug the power, wait a few seconds, and plug it in again. |
-| Blinking fast | It failed. See [flash-jtag.md](flash-jtag.md). |
+| One second on, one second off | Working. Leave power connected. |
+| Steady on | Finished. Unplug power, wait a few seconds and plug it back in. |
+| Blinking fast | Failed. See [flash-jtag.md](flash-jtag.md). |
 
-It takes about two minutes. After the power has been unplugged and plugged in again, the
-board starts with the core loaded: the fan goes quiet, a monitor on the HDMI socket shows
-the console, and the GPIO header signals listed in [how-it-works.md](how-it-works.md) are
-there.
+The whole process takes about two minutes.
+After power cycling the board, it boots with the base core loaded.
+The fan goes quiet, a monitor on the HDMI port shows the console
+and the GPIO header signals listed in [how-it-works.md](how-it-works.md) become available.
 
-The saved flash contents are on the card's `FIRMWARE` drive as a file named
-`saved-` followed by eight characters, ending in `.rpd`. Copy it to another computer as well.
+The saved factory flash contents are on the card's `FIRMWARE` drive
+as `saved-` followed by eight hex characters and `.rpd`.
+Copy this file to another computer as well.
 
 ## Updating
 
-A newer release does not need a new card. New versions of this project's packages go into
-its APT archive, often without a new card image, and the card is set up to use the archive,
-so the board is brought up to date together with Debian's own packages:
+You do not need a new card for newer releases.
+Updated packages are published to the project's APT archive, often without a new card image.
+The card is already configured to use the archive,
+so the board updates alongside standard Debian packages:
 
 ```
 sudo apt update
@@ -85,59 +88,46 @@ sudo apt full-upgrade
 sudo reboot
 ```
 
-`full-upgrade` rather than `upgrade`, because a release sometimes replaces one package by
-another, which `upgrade` does not do; it would hold those packages back. A new kernel and a
-new version of the selected core take effect at that reboot. The flash is never written by
-an update. If a release has a new HPS image that needs the flash written, the installation
-says so, and `sudo de25-fpga flash-write` does it when you choose; the release notes say
-when that is the case.
+Use `full-upgrade` rather than `upgrade` because a release occasionally replaces one package with another,
+which `upgrade` would hold back.
+A new kernel or updated core image takes effect after the reboot.
+The flash is never written by an update.
+If a release includes a new HPS image that requires a flash update,
+`apt` says so during installation and the release notes mention it.
+Run `sudo de25-fpga flash-write` when you choose.
 
-Old kernels stay in the boot menu as its later entries. `sudo apt autoremove`, after the
-reboot, removes those that came from the archive; it keeps the running one. A kernel
-installed by name stays until it is removed by name, once `uname -r` shows the new one:
+Old kernels stay in the boot menu as later entries.
+Running `sudo apt autoremove` after rebooting removes old kernels that came from the archive
+while keeping the running one.
+A kernel package installed manually by name stays until you remove it explicitly,
+once `uname -r` confirms you are running the new kernel:
 
 ```
 sudo apt remove linux-image-<release>
 ```
 
-A card written from release 0.2 does not know the archive yet. Download the keyring package
-to the board from the link on the archive's page,
-[jclark.github.io/de25-nano-debian](https://jclark.github.io/de25-nano-debian/), then:
+You can also install a release's `.deb` files manually.
+Download all of them from the [latest release](https://github.com/jclark/de25-nano-debian/releases/latest) onto the board
+and run `sudo apt install ./*.deb`.
+When installed this way, the kernel is installed by name and stays until you remove it by name.
 
-```
-sudo apt install ./de25-nano-archive-keyring_*_all.deb
-sudo apt update
-sudo apt install linux-image-de25-nano
-sudo apt full-upgrade
-sudo reboot
-```
-
-The kernel that card came with, 7.4-rc3, stays as the second entry of the boot menu until it
-is removed as above: `sudo apt remove
-linux-image-7.4.0-rc3-de25-nano-20261116-gb4c2f4ca452e`. A card written from release 0.1
-has none of these packages: write a new card.
-
-Installing a release's `.deb` files by hand still works too: download those of the
-[latest release](https://github.com/jclark/de25-nano-debian/releases/latest), which has all
-of them, to the board and run `sudo apt install ./*.deb`. The kernel is then installed by
-name, and stays until it is removed by name.
-
-If the board does not start after an update that brought a new U-Boot (the update says
-"U-Boot on the SD card has been updated"), the U-Boot it had is still on the card. On
-another computer, rename `u-boot-previous.itb` on the card's `FIRMWARE` drive to
-`u-boot.itb`, and put the card back.
+If the board does not start after a U-Boot update, the previous U-Boot is still on the card.
+Such an update prints "U-Boot on the SD card has been updated".
+On another computer, rename `u-boot-previous.itb` to `u-boot.itb` on the card's `FIRMWARE` drive
+and put the card back.
 
 ## Going back
 
-To put the saved flash contents back:
+To put the saved factory flash contents back:
 
 ```
 sudo de25-fpga flash-restore
 sudo systemctl halt
 ```
 
-Then unplug the power and plug it in again. The board runs this card as it did before the
-flash was written. With Terasic's card in place of this one, it is as it came.
+Then unplug power and plug it back in.
+The board runs this card just as it did before the flash was written.
+With Terasic's original card in place of this one, the board is back to its factory state.
 
-`sudo de25-fpga status` shows at any time what the flash holds and which core is selected
-and running; `man de25-fpga` describes the command.
+Run `sudo de25-fpga status` at any time to see what is in flash and which core is selected and running.
+See `man de25-fpga` for full documentation of the command.

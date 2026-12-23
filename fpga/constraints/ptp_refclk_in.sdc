@@ -1,4 +1,4 @@
-# The 10 MHz reference of eth0's PTP clock PLL (src/ptp_refclk.sv), on the PLL's reference input.
+# The 10 MHz reference of the PTP clock PLL (src/ptp_refclk.sv), on the PLL's reference input.
 # Read before the PLL's own constraints (listed before ip/baseline_top/ptp_ref_pll.ip in
 # baseline_a55.qsf). The reference comes from a mux in the fabric, not from a pin, so the PLL's
 # IP creates no reference clock of its own; it takes this one as the master of its output

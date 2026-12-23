@@ -29,9 +29,9 @@ if command -v iverilog >/dev/null && command -v vvp >/dev/null; then
     vvp -n "$tb" "$@"
     exit
 fi
-docker build -q -t de25-nano-sim "$here" >/dev/null
+docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sim "$here" >/dev/null
 # shellcheck disable=SC2086
-exec docker run --rm --user "$(id -u):$(id -g)" -v "$top":/w $mount -w /w/sim \
+exec docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" --user "$(id -u):$(id -g)" -v "$top":/w $mount -w /w/sim \
     -e IVFLAGS="${IVFLAGS:-}" -e TB_DEF="$def" -e TB_EXTRA="$terasic" de25-nano-sim sh -c \
     'iverilog -g2012 -o /tmp/regs.vvp tb_hdlcd_regs.sv ../src/hdlcd_regs.sv && vvp -n /tmp/regs.vvp &&
      iverilog -g2012 ${IVFLAGS} ${TB_DEF} -o /tmp/tb.vvp tb_hdmi_scanout.sv ../src/hdmi_scanout.sv scanout_fixture.sv ../src/video_scanout.sv ${TB_EXTRA} && vvp -n /tmp/tb.vvp "$@"' sh "$@"

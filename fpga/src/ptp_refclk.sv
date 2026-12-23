@@ -1,4 +1,4 @@
-// eth0's PTP reference clock from the FPGA (fpga/README.md, "eth0's PTP clock from the FPGA").
+// The EMACs' PTP reference clock from the FPGA (fpga/README.md, "EMAC0's PTP clock from the FPGA").
 // All on the system clock (clk, 100 MHz) and its reset.
 //
 // References: pin[0] JP1 pin 1, pin[1] JP1 pin 3, pin[2] JP2 pin 1, pin[3] JP2 pin 3 (10 MHz
@@ -121,7 +121,7 @@ module ptp_refclk #(
     logic [2:0]    sel = '0;                             // what was asked for, 0 for nothing
     logic [2:0]    want = '0;                            // the reference being tried
     // The PLL's reference: no reset. From configuration on it is the board's clock, so that the
-    // PLL, held in reset, has a running reference from the start: on derby a PLL whose
+    // PLL, held in reset, has a running reference from the start: on a board a PLL whose
     // reference was a constant until U-Boot asked never locked (7 December 2026).
     logic [2:0]    mux = BOARD;
     logic [1:0]    pin_res = PIN_NONE;

@@ -1,4 +1,4 @@
-# eth0's PTP reference clock from the FPGA (src/ptp_refclk.sv), Platform Designer part in
+# The EMACs' PTP reference clock from the FPGA (src/ptp_refclk.sv), Platform Designer part in
 # baseline_top.qsys:
 #  - passes up fabric_subsys's ptp_ref_csr (the controller's registers; ptp_refclk_fabric.tcl);
 #  - a PLL from 10 MHz to 400 MHz, the rate the SoC settings record for the MACs' PTP clock.

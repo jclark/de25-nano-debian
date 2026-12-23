@@ -7,6 +7,9 @@ CONFIG_OF_LIBFDT_OVERLAY=y
 # Linux's device tree and sets its clock rate, when the board's flash contents give the SoC
 # the flash
 CONFIG_OF_BOARD_SETUP=y
+# ft_system_setup(), added by phy-address.patch: if the Ethernet PHY does not answer at the
+# MDIO address in Linux's device tree, U-Boot gives Linux the address it answers at
+CONFIG_OF_SYSTEM_SETUP=y
 # The LED wired to the SoC (hps_led0 in the board's device tree) and the "led" command, with
 # blinking
 CONFIG_LED=y

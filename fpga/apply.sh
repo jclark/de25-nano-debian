@@ -17,8 +17,8 @@
 # What it does, in order:
 #   1. Platform Designer, by script (tcl/): the SoC-to-FPGA connections, passed up the
 #      three levels of the design; the system PLL's reference clock; then the pixel clock and
-#      the memory port for HDMI; then the registers and the PLL of eth0's PTP clock.
-#   2. Copies the added files in: the video block, its constraints, its test bench, eth0's
+#      the memory port for HDMI; then the registers and the PLL of EMAC0's PTP clock.
+#   2. Copies the added files in: the video block, its constraints, its test bench, EMAC0's
 #      PTP clock controller and its constraints, the timing report scripts, and the base's
 #      files for the three hooks (ext/).
 #   3. Patches the three files of Altera's that are edited by hand: the top level, the pin and
@@ -82,7 +82,7 @@ qs baseline_top.qsys "$here/tcl/export_connections.tcl" u_shell_subsys
 qs ip/shell_subsys/sys_pll.ip "$here/tcl/sys_pll.tcl"
 # HDMI: 148.5 and 74.25 MHz pixel clocks, and a read port on LPDDR4B for the video block.
 qs baseline_top.qsys "$here/tcl/hdmi_base.tcl"
-# eth0's PTP reference clock from a header pin: the controller's registers, and its PLL.
+# The EMACs' PTP reference clock from a header pin: the controller's registers, and its PLL.
 qs fabric_subsys.qsys "$here/tcl/ptp_refclk_fabric.tcl"
 qs baseline_top.qsys  "$here/tcl/ptp_refclk_base.tcl"
 # Altera's example Nios V processor and on-chip memory: taken out.

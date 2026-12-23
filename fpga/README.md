@@ -14,10 +14,11 @@ flowchart LR
   s1 -. "frame buffer address and size" .-> dtc
 ```
 
-Altera configures this chip in two phases, in what it calls HPS boot first mode. Phase 1 is
-at power-on, from the flash: the SoC's settings and U-Boot's first stage, the SPL. This
-repository calls that file the **HPS image**. Phase 2 is later, when U-Boot loads the FPGA's
-logic and pins from the SD card: the **core image**. One compile gives both.
+Altera configures the Agilex 5 in two phases using HPS boot first mode.
+Phase 1 loads at power-on from QSPI flash: the SoC settings and U-Boot's first stage, the SPL.
+This repository calls that file the HPS image.
+Phase 2 loads later from the SD card when U-Boot configures the FPGA's logic and pins: the core image.
+A single Quartus compile produces both.
 
 ## What it produces
 
@@ -25,87 +26,87 @@ In `out/fpga/base/`:
 
 | File | What it is | Where it goes | Changes when |
 |---|---|---|---|
-| `fpga.rbf` | The core image (phase 2): the logic in the FPGA, and its pins | Package `de25-nano-core-base`, by Task P. `de25-fpga select base` copies it to the FAT partition, and U-Boot then loads it at every boot. | the logic changes |
-| `fpga.dtbo` | The device tree overlay: what Linux must be told when the core is loaded. It also carries the core's name. | The same package. `de25-fpga select base` copies it to `/boot/dtbo/`. Goes with `fpga.rbf`: both or neither. | the core's interface to Linux changes |
-| `hps.rpd` | The HPS image (phase 1): the SoC's settings (its pins and memory, and which of its peripherals are routed to the FPGA) and the SPL. Raw bytes as the flash holds them (Altera's Raw Programming Data), from the start of the flash to the end of the data. | Package `de25-nano-hps-image-base`, by Task P. `de25-fpga select` has it written to the board's QSPI flash ([install.md](../install.md)). | the SoC's settings, the SPL or the Quartus version change; a few bytes also differ after any recompile, which does not matter (see below) |
-| `hps.jic` | The same flash contents in the form Altera's programmer takes | Only for writing the flash over JTAG ([flash-jtag.md](../flash-jtag.md)) | with `hps.rpd` |
-| `boot-name` | `base`: the name of the SoC settings, and so of the HPS image | Read by Task P | |
+| `fpga.rbf` | Core image (phase 2): FPGA logic and pin configuration | Package `de25-nano-core-base`, from Task P. `de25-fpga select base` copies it to the FAT partition so U-Boot loads it on every boot. | the logic changes |
+| `fpga.dtbo` | Device tree overlay describing what the core adds to Linux, including the core's name | Same package. `de25-fpga select base` copies it to `/boot/dtbo/`. Always paired with `fpga.rbf`. | the core's interface to Linux changes |
+| `hps.rpd` | HPS image (phase 1): SoC settings (pins, memory and which peripherals route to the FPGA) plus the SPL, as Raw Programming Data from the start of the flash to the end of the data | Package `de25-nano-hps-image-base`, from Task P. `de25-fpga select` has it written to the board's flash ([install.md](../install.md)). | the SoC settings, SPL or Quartus version change; a few bytes also differ across any recompile, which does not affect compatibility (see below) |
+| `hps.jic` | Same flash contents in the format Altera's programmer expects | Only for flashing over JTAG ([flash-jtag.md](../flash-jtag.md)) | with `hps.rpd` |
+| `boot-name` | `base`: the name of the SoC settings and HPS image | Read by Task P | |
 
-A core image loads only on an HPS image with the same SoC settings, made with the same
-Quartus version. It need not be from the same compile: a design recompiled with the settings
-unchanged loads on the HPS image already in the flash. The chip refuses a core image that
-does not fit, and the board then cannot restart until it has been power cycled.
+A core image only loads on an HPS image with matching SoC settings built with the same Quartus version.
+They do not need to come from the same compile.
+Recompiling a design with unchanged SoC settings produces a core that loads on the existing HPS image in flash.
+If a core does not match, the chip rejects it and the board cannot restart until power cycled.
 
-What the base core gives Linux:
+What the base core exposes to Linux:
 
 | On the board | In Linux |
 |---|---|
-| JP1 and JP2 pins 1 and 3, inputs; pins 2 and 4, driven low | When set up (`de25-fpga set eth0-clock`), eth0's PTP clock made by the FPGA from a 10 MHz reference on one of the inputs (below, "eth0's PTP clock from the FPGA"); by default eth0 uses its own |
-| JP1 pin 14, input | PTP clock external timestamp, channel 1 (`extts`): a GNSS receiver's pulse per second |
-| JP1 pin 6, output | PTP clock periodic output, channel 1 (`perout`) |
-| JP1 pin 8 TX, pin 10 RX | UART0, `/dev/ttyS1` |
-| JP1 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC0, `i2c@10c02a00`) |
-| JP2 pins 36 SCL, 38 SDA | an I2C bus (the SoC's I2C_EMAC1, `i2c@10c02b00`) |
-| the board's I2C bus with the fan controller and the HDMI transmitter | I2C bus 0: the fan controller gets its kernel driver (`amc6821`); the ADV7511 driver handles the HDMI transmitter |
-| HDMI socket | Progressive video from LPDDR4B at a pixel clock of 74.25 or 148.5 MHz |
-| user LEDs 0 to 2 (they light on a low level) | diagnostics: 0 pixel clock PLL locked, 1 PLL lost lock since load, 2 the video block ran out of data in the last half second at 148.5 MHz or second at 74.25 MHz. Healthy: LED 0 off, 1 and 2 on. |
+| JP1 and JP2 pins 1 and 3 (inputs); pins 2 and 4 (driven low) | When enabled with `de25-fpga set emac0-clock`, EMAC0's PTP clock generated by the FPGA from a 10 MHz reference on one of these inputs (see "EMAC0's PTP clock from the FPGA" below); by default EMAC0 uses its internal clock |
+| JP1 pin 14 (input) | PTP clock external timestamp, channel 1 (`extts`), for example a GNSS receiver's pulse per second |
+| JP1 pin 6 (output) | PTP clock periodic output, channel 1 (`perout`) |
+| JP1 pin 8 TX, pin 10 RX | UART0 (`/dev/ttyS1`) |
+| JP1 pins 36 SCL, 38 SDA | I2C bus (`I2C_EMAC0`, `i2c@10c02a00`) |
+| JP2 pins 36 SCL, 38 SDA | I2C bus (`I2C_EMAC1`, `i2c@10c02b00`) |
+| Onboard I2C bus for the fan controller and HDMI transmitter | I2C bus 0: kernel `amc6821` driver for the fan controller; kernel ADV7511 driver for the HDMI transmitter |
+| HDMI port | Progressive video from LPDDR4B at a pixel clock of 74.25 or 148.5 MHz |
+| User LEDs 0 to 2 (active-low) | Diagnostics (active-high signals on active-low LEDs): LED 0 pixel clock PLL locked, LED 1 PLL lost lock since load, LED 2 video FIFO underflowed in the last half second at 148.5 MHz or second at 74.25 MHz. Healthy state: LED 0 off, LEDs 1 and 2 on. |
 
-The header signals are 3.3 V logic. On both headers pin 11 is 5 V and pin 12 is ground;
-pin 29 is 3.3 V and pin 30 is ground. [how-it-works.md](../how-it-works.md) has the full pin
-table, and where the headers and their pins 1 are.
+The header signals are 3.3 V logic.
+On both headers, pin 11 is 5 V, pin 12 is ground, pin 29 is 3.3 V and pin 30 is ground.
+See [how-it-works.md](../how-it-works.md) for the full pin table and header orientation.
 
 ## What it needs first
 
-`out/u-boot/u-boot-spl-dtb.hex` from Task B, for the last step only. The compile and the
-overlay need nothing, so start this task at the same time as Tasks B and K.
+`out/u-boot/u-boot-spl-dtb.hex` from Task B, needed only for the final split step.
+Synthesis, fitting and the overlay build have no dependencies,
+so you can start Task F in parallel with Tasks B and K.
 
 ## Tools to download
 
-- Altera's Quartus Pro, the version in `QUARTUS_VERSION` (26.3), installed on the build
-  machine with Agilex 5 device support. The software is free for this FPGA family. (Up to
-  base 0.6 the build also needed RiscFree, for the firmware of the Nios V processor in
-  Altera's example, which is taken out.)
-  Altera's installer is downloaded from Altera's site, which asks for an account; the
-  installer then fetches its parts itself, about 17 GB, and the installation takes 38 GB.
-  Altera publishes containers of Quartus Pro on Docker Hub, which need no account, but none
-  yet for 26.3.
-- `fpga/q COMMAND` runs a command with that Quartus on the PATH; the build script uses it.
-  It looks in the directory named by `DE25_QUARTUS`, then in `~/altera/26.3` and
-  `/opt/altera/26.3`, where the installer puts it, then on the PATH, and checks the version.
-- The licence: the family is free but licensed. Quartus fetches the licence by itself over
-  HTTPS the first time the fitter runs.
-- `make`, `cmake`, `patch`, `git` and `dtc` (Debian and Ubuntu: packages `make cmake patch
-  git device-tree-compiler`).
+- Altera's Quartus Pro matching `QUARTUS_VERSION` (26.3), installed on the build machine with Agilex 5 device support.
+  It is free for this FPGA family.
+  Up to base 0.6 the build also needed RiscFree for Altera's example Nios V firmware, which has since been removed.
+  Downloading the installer requires an Altera account.
+  The installer fetches about 17 GB and the installation takes around 38 GB on disk.
+  Altera publishes Quartus Pro containers on Docker Hub without requiring an account.
+  At the time of writing, December 2026, there is none for 26.3.
+- `fpga/q COMMAND` runs a command with that Quartus version on `PATH` and is used by the build script.
+  It checks `DE25_QUARTUS`, then `~/altera/26.3` and `/opt/altera/26.3`, then `PATH`, and verifies the version.
+- `make`, `cmake`, `patch`, `git` and `dtc`.
+  On Debian and Ubuntu, install `make cmake patch git device-tree-compiler`.
 
-The version is not a matter of taste: a core image loads only on an HPS image made with the
-same Quartus version, so everything built on this design uses the version named here.
+Agilex 5 is free but still licensed.
+Quartus fetches the licence automatically over HTTPS the first time the fitter runs.
+
+The Quartus version matters.
+A core image only loads on an HPS image built with the same version,
+so derived designs must also use the version pinned here.
 
 ## Source
 
-Altera's reference design for this board, MIT-licensed:
-`https://github.com/altera-fpga/agilex5-ed-hps-baseline`, the tag named in `ALTERA_TAG`
-(`QPDS26.1.1_REL_GSRD_PR`), directory `terasic-de25-nano-devkit/baseline-a55`. That is the
-design as Altera released it for Quartus 26.1.1, built here with Quartus 26.3. Altera's
-release for 26.3 keeps the Platform Designer systems in a new form (`.vds`) that cannot be
-changed by script, and all the changes here to those systems are scripts; the 26.1.1 release
-has them as `.qsys` files, which Quartus 26.3 still builds. It already
-loads the core image from U-Boot. Altera calls that "HPS boot first", HPS being its name for
-the SoC part of the chip: the ARM CPU and its peripherals.
+The base design starts from Altera's MIT-licensed reference design at
+`https://github.com/altera-fpga/agilex5-ed-hps-baseline`,
+tag `ALTERA_TAG` (`QPDS26.1.1_REL_GSRD_PR`), directory `terasic-de25-nano-devkit/baseline-a55`.
+That is Altera's 26.1.1 release, built here with Quartus 26.3.
+Altera's 26.3 release stores Platform Designer systems in a new `.vds` format that cannot be modified by script,
+whereas 26.1.1 uses `.qsys` files that Quartus 26.3 still builds and `qsys-script` can edit.
+The reference design already uses HPS boot first mode, loading the core image from U-Boot.
+HPS is Altera's term for the SoC part of the chip: the ARM cores and their peripherals.
 
-In this directory, applied to a clean copy of that design by `apply.sh`:
+Files in this directory, applied to a clean copy of Altera's design by `apply.sh`:
 
-| | |
+| Path | Role |
 |---|---|
-| `tcl/hps_connections.tcl` | Routes SoC peripherals to the FPGA: EMAC0's PTP signals, UART0, I2C0, I2C_EMAC0 (JP1), I2C_EMAC1 (JP2), SPI masters 0 and 1 (on no pin of the base's: for a derived design), and EMAC1, which makes the SoC offer the timestamp hubs' counter input. These are the SoC settings. |
-| `tcl/export_connections.tcl` | Passes those connections up the three levels of the design |
-| `tcl/hps_settings.tcl`, `hps-settings.txt`, `BOOT_NAME` | The SoC settings as Platform Designer reports them, the record of them, and their name (`base`): see "The SoC settings" below |
-| `tcl/sys_pll.tcl` | Sets the system PLL's reference to the 50 MHz the board gives it (Altera's port of the design left it at 100 MHz, so the "100 MHz" system clock ran at 50 MHz) |
+| `tcl/hps_connections.tcl` | Routes SoC peripherals to the FPGA: EMAC0 PTP signals, UART0, I2C0, I2C_EMAC0 (JP1), I2C_EMAC1 (JP2), SPI masters 0 and 1 (unconnected on the base, available to derived designs) and EMAC1 (which enables the timestamp hubs' counter input). These form the SoC settings. |
+| `tcl/export_connections.tcl` | Exports those connections up through the three hierarchy levels of the design |
+| `tcl/hps_settings.tcl`, `hps-settings.txt`, `BOOT_NAME` | Queries the SoC settings from Platform Designer, records them and names them (`base`); see "The SoC settings" below |
+| `tcl/sys_pll.tcl` | Sets the system PLL reference frequency to 50 MHz to match the board; Altera's port left it at 100 MHz, causing the nominal 100 MHz system clock to run at 50 MHz |
 | `tcl/hdmi_base.tcl` | Adds 148.5 and 74.25 MHz outputs on one PLL and a read-only AXI4 port for the video block |
 | `tcl/lpddr4b.tcl` | Configures the FPGA memory controller and connects the full HPS-to-FPGA bridge and the video reader to it |
-| `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | The lightweight bridge registers for HDLCD, its pixel clock PIO and eth0's PTP clock controller, and the PTP PLL, 10 MHz to 400 MHz, whose reference comes from the fabric |
-| `tcl/no_niosv_fabric.tcl`, `tcl/no_niosv_base.tcl` | Remove Altera's Nios V processor and on-chip test memory. Export the full HPS-to-FPGA bridge to the memory controller. The top level ties off the unused FPGA-to-HPS and FPGA-to-SDRAM ports. |
-| `top-level.patch` | The changes to the four files of Altera's that are edited by hand: the top level, the pins and project settings, the timing constraints, and the makefile fragment that built the Nios V's firmware |
-| `ext/` | The base's files for the three hooks in the top level ("Building on this design" below) |
+| `tcl/ptp_refclk_fabric.tcl`, `tcl/ptp_refclk_base.tcl` | Adds the registers behind the lightweight bridge for the EMAC0 PTP clock controller at `0x20010100`, for HDLCD and for its pixel clock PIO, and the PTP clock's fabric-fed 10 MHz-to-400 MHz PLL |
+| `tcl/no_niosv_fabric.tcl`, `tcl/no_niosv_base.tcl` | Removes two unused parts of Altera's example design: the Nios V bridge-test processor and a 256 KB on-chip memory on the full HPS-to-FPGA bridge. The bridge is exported to the memory controller instead. The unused FPGA-to-HPS and FPGA-to-SDRAM ports are tied off idle in the top level. |
+| `top-level.patch` | Patch against the four hand-edited Altera files: the top-level module, pin and project assignments, timing constraints and the Makefile fragment that previously built Nios V firmware |
+| `ext/` | Default base implementations for the three top-level hook files; see "Building on this design" below |
 | `src/hdlcd_regs.sv` | HDLCD registers and interrupt on the lightweight bridge |
 | `src/hdmi_clock.sv` | Switches both the reader and the transmitter between the two pixel clocks |
 | `src/video_scanout.sv` | Reads XRGB8888 rows and generates progressive RGB video on a separate pixel clock |
@@ -113,206 +114,241 @@ In this directory, applied to a clean copy of that design by `apply.sh`:
 | `axi/hdlcd_axi.sv`, `axi/axi_lite_regs.sv` | Portable AXI4 framebuffer reader and AXI4-Lite control interface |
 | `axi/axi_id_queue.sv` | AXI transaction IDs for the shared LPDDR4B port |
 | `cosim/` | Verilator traffic test for the Quartus-generated AXI memory path |
-| `src/ptp_refclk.sv` | eth0's PTP clock controller: checks the 10 MHz input asked for, runs the PLL on it or on the board clock, and gives eth0 its output. Its header comment describes it and its registers. |
+| `src/ptp_refclk.sv` | EMAC0 PTP clock controller: validates a requested 10 MHz input, runs the PLL from it or from the board clock and drives the EMACs' PTP reference clock; documented with its registers in its header comment |
 | `constraints/hdmi_io.sdc` | Timing constraints for the HDMI pins |
-| `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | The PLL's 10 MHz reference clock, read before the PLL's own constraints so that they make its 400 MHz clock from it; the controller's synchronisers |
-| `sim/` | Test benches for the video block and for eth0's PTP clock controller, and their runners |
-| `formal/` | Formal checks of eth0's PTP clock controller and of the video block (not copied into the design) |
-| `reports/` | Timing analyser scripts: the HDMI pin timing at every corner (`io.tcl`), a datasheet report, and the paths that a false-path exception hides |
-| `overlay/` | The overlay template and its build script |
-| `example/` | A small design built on the base |
+| `constraints/ptp_refclk_in.sdc`, `constraints/ptp_refclk.sdc` | Defines the 10 MHz reference clock before the PLL's own constraints so they derive its 400 MHz output properly, plus synchronizer constraints for the controller |
+| `sim/` | Testbenches and runners for the video block and the EMAC0 PTP clock controller |
+| `formal/` | Formal verification suites for the EMAC0 PTP clock controller and the video block; not copied into the Quartus build tree |
+| `reports/` | Timing analyser scripts: HDMI pin timing across all corners (`io.tcl`), a datasheet report and inspection of paths covered by false-path exceptions |
+| `overlay/` | Device tree overlay template and build script |
+| `example/` | Small example derived design built on the base |
 
-The scripts in `tcl/` are run by Quartus's `qsys-script`; they change the Platform Designer
-files (`.qsys`, `.ip`), which are machine-written and not meant to be edited by hand.
-`qsys-script` fails with `Can't connect to X11 window server` if `DISPLAY` names a display
-it may not use (an ssh session, an agent's shell), though it opens no window: `apply.sh` and
-`build.sh` unset `DISPLAY` for that reason; run it by hand as `env -u DISPLAY fpga/q qsys-script ...`.
+The scripts in `tcl/` run under Quartus's `qsys-script` to modify machine-generated Platform Designer files
+(`.qsys`, `.ip`) rather than editing them by hand.
+Even though `qsys-script` never opens a GUI window,
+it fails with `Can't connect to X11 window server`
+if `DISPLAY` points to an unusable display such as an ssh session or an agent's shell.
+`apply.sh` and `build.sh` unset `DISPLAY` automatically.
+If you run it by hand, use `env -u DISPLAY fpga/q qsys-script ...`.
 
 ### The SoC settings
 
-The SoC settings decide which core images load on which HPS image, and changing them means
-that every board has to have its flash written again. So they have a name, in `BOOT_NAME`,
-and a record, `hps-settings.txt`: the settings of the SoC component as Platform Designer
-reports them, and the Quartus version. The name is in the name of the HPS image package,
-`de25-nano-hps-image-base`, and every core package depends on the HPS image it was built for.
+The SoC settings determine which core images can load on a given HPS image.
+Changing them means every board must rewrite its flash.
+For this reason they have a name in `BOOT_NAME` and a recorded snapshot in `hps-settings.txt`,
+capturing Platform Designer's SoC component settings and the Quartus version.
+The name forms part of the HPS image package name `de25-nano-hps-image-base`,
+and every core package depends on the HPS image it was built for.
 
-`apply.sh` compares the design's settings with the record and fails when they differ. For a
-derived design that means it changed the SoC settings, which it must not. For the base it
-means a decision:
+`apply.sh` compares the design's settings against `hps-settings.txt` and fails if they differ.
+For a derived design, that means it changed the SoC settings, which is not allowed.
+For the base design, you have to check compatibility:
 
-- if core images built before the change still load on an HPS image built after it, and
-  the other way round, replace `hps-settings.txt` with the `hps-settings.txt` that the
-  failed run left in the design's directory, and raise `HPS_IMAGE_VERSION` in `packages/VERSIONS`;
-- if not, which is the case whenever a peripheral's routing or the Quartus version changes,
-  also choose a new name in `BOOT_NAME`. The new HPS image package then installs beside the old
-  one, and cores built for the old one are not offered the new HPS image.
+- If older core images still load on the new HPS image and vice versa,
+  copy the `hps-settings.txt` left in the build directory by the failed run over `fpga/hps-settings.txt`
+  and bump `HPS_IMAGE_VERSION` in `packages/VERSIONS`.
+- If not, which happens whenever peripheral routing or the Quartus version changes,
+  also pick a new name in `BOOT_NAME`.
+  The new HPS image package then installs alongside the old one,
+  and older cores will not be paired with the new HPS image.
 
-What decides it is the *HPS IO hash*, which the chip compares between a core image and the
-HPS image in the flash (`quartus_pfg -i` prints it; `de25-fpga` and `boot.scr` read it, see
-[how-it-works.md](../how-it-works.md)). Compare the new HPS image's with the old one's: the
-same hash means the old cores load on it. Turning on `FPGA_EMAC_PTP_clk_en` (HPS image 0.3)
-left it unchanged (df9589f2...), so 0.3 kept the name `base`.
+Compatibility is determined by the *HPS IO hash* that the chip compares between a core image and the HPS image in flash.
+`quartus_pfg -i` prints it, and `de25-fpga` and `boot.scr` check it.
+See [how-it-works.md](../how-it-works.md) for the hash offsets.
+If the new HPS image has the same hash as the previous one, existing cores still load on it.
+Enabling `FPGA_EMAC_PTP_clk_en` in HPS image 0.3 left the hash unchanged (`df9589f2...`),
+so 0.3 kept the name `base`.
 
 ### Building on this design
 
-Another design can be built on this one without changing anything here, from a directory
-of its own, which may be in another repository. Its core image loads on the base's HPS
-image, so a board changes over to it with `de25-fpga select` and a reboot, without a flash
-write. `example/` is a small one.
+You can build a derived FPGA design on top of the base without editing anything in this repository,
+keeping the derived design in its own directory or a separate repository.
+Its core image loads on the base HPS image,
+so a board switches to it with `de25-fpga select` and a reboot, with no flash write required.
+See `example/` for a minimal working example.
 
-The derived design's directory holds:
+A derived design directory contains:
 
-| File | What it is |
+| File | Purpose |
 |---|---|
-| `core.conf` | `NAME=<name>`: lower-case letters, digits and hyphens. The name of the core, of its output directory and of its package, `de25-nano-core-<name>`. |
-| `platform-designer.txt` | Optional. Its Platform Designer scripts, one run a line, `SYSTEM.qsys SCRIPT [ARGS...]`, run in that order after the base's. |
-| `ext/ports.svh` | Optional. Ports it adds to the top level. |
-| `ext/logic.svh` | Its declarations and logic, in the top-level module. |
-| `ext/connections.svh` | Optional. Connections to what its Platform Designer scripts export from the SoC system. |
-| `src/` | Optional. Source files, copied into the design's `src/`. |
-| `constraints/*.sdc` | Optional. Timing constraint files, copied into the design's directory. |
-| `constraints/*_in.sdc` | Optional. Constraints that must be read before those of the design's own IPs, such as a clock on the reference input of a PLL fed from the fabric (the base's `constraints/ptp_refclk_in.sdc` is one): listed in the project by `apply.sh`, before the IP files its Platform Designer scripts add, so not to be named in `assignments.qsf`. Since base 0.6 (`de25-nano-core-base` 0.6). |
-| `assignments.qsf` | Optional. Added to the project's settings after the base's: its pins, its source files (`SYSTEMVERILOG_FILE src/...`), its constraint files (`SDC_FILE ...`). |
-| `overlay/*.dtso` | Optional. Device tree source added to the base's overlay. |
+| `core.conf` | `NAME=<name>` using lower-case letters, digits and hyphens: names the core, its output directory and its package `de25-nano-core-<name>` |
+| `platform-designer.txt` | Optional. Platform Designer scripts to run after the base's, one per line as `SYSTEM.qsys SCRIPT [ARGS...]` |
+| `ext/ports.svh` | Optional. Extra top-level ports |
+| `ext/logic.svh` | Declarations and logic inserted into the top-level module |
+| `ext/connections.svh` | Optional. Port connections to signals exported from the SoC system by the design's Platform Designer scripts |
+| `src/` | Optional. RTL source files, copied into the design's `src/` directory |
+| `constraints/*.sdc` | Optional. Timing constraint files, copied into the design directory |
+| `constraints/*_in.sdc` | Optional, since `de25-nano-core-base` 0.6. Constraints that must be read before IP constraints, such as a clock on a fabric-fed PLL reference input, like the base's own `constraints/ptp_refclk_in.sdc`. Registered in the project by `apply.sh` ahead of IP files added by Platform Designer scripts; do not list them in `assignments.qsf`. |
+| `assignments.qsf` | Optional. Appended to the project's `.qsf` after the base assignments: pin locations, source files (`SYSTEMVERILOG_FILE src/...`) and constraint files (`SDC_FILE ...`) |
+| `overlay/*.dtso` | Optional. Device tree overlay fragments merged into the base overlay |
 
-The three files in `ext/` are the hooks: the base's top level includes them at fixed
-places, and a derived design's files take the place of the base's.
+The three files under `ext/` act as hooks included at fixed points in the base top-level module.
+A derived design's versions replace the base's defaults:
 
-- `ports.svh` is included in the middle of the top level's port list, and
-  `connections.svh` in the middle of the SoC system's connection list, so every line in
-  them ends with a comma. The base's are empty.
-- `logic.svh` is included just before the SoC system is instantiated, so that
-  `connections.svh` can use what it declares. Implicit wires are switched off: declare
-  everything. It must drive five signals, which the base's file ties off:
-  `fpga2hps_interrupts[31:0]`, the FPGA-to-SoC interrupt lines (GIC SPI 49 + bit, level);
-  **use bits 0 to 30 only**. Since base 0.9, HDLCD drives line 31 (GIC SPI 80).
-  The hook still takes 32 bits and ignores the highest one. The other signals are
-  `hub_cnt_clk` and `hub_cnt[63:0]`, the timestamp hubs' counter input; and `spim0_miso`
-  and `spim1_miso`, the data inputs of the SoC's two SPI masters (held high when not
-  used). Before
-  `de25-nano-core-base` 0.6 there was a fourth, `emac_ptp_ref_clk`, eth0's PTP reference
-  clock from the FPGA; the base drives it now (below), and a derived design that still
-  drives it fails to build, with two drivers on one net.
-- The SoC's two SPI masters (`spi0` and `spi1` in the kernel's device tree) are routed to
-  the FPGA and the base puts them on no pin: a derived design may. Beside the data inputs
-  above it has, for each, the clock, data out and two chip selects (low when chosen):
-  `spim0_sclk`, `spim0_mosi`, `spim0_ss0_n`, `spim0_ss1_n`, and the same with `spim1`. It
-  connects them to ports of its own and enables the node in its overlay. Up to base 0.6 the
-  base had them on pins 33, 35, 37, 39 and 40 of JP1 and JP2, which are now free.
-- It may use the top level's ports, and `sys_clk_100` and `sys_clk_100_reset_n`, the
-  100 MHz system clock and its reset. Among the ports are the four 10 MHz inputs,
-  `jp1_1_10m`, `jp1_3_10m`, `jp2_1_10m` and `jp2_3_10m`, which a derived design may read
-  (to timestamp them, or to feed a PLL of its own through a clock mux in the fabric) but
-  never drive; the returns beside them, pins 2 and 4 (`jp1_2_gnd` and so on), are the
-  base's too. Up to release 0.3 of the base this clock ran at 50 MHz
-  (`tcl/sys_pll.tcl` says why), so a derived design built on such a base and timed by this
-  clock, a soft UART's clock frequency in its overlay say, is off by a factor of two there.
+- `ports.svh` is included inside the top-level port list
+  and `connections.svh` inside the SoC system's port connection list,
+  so every line in both must end with a comma.
+  Both are empty in the base design.
+- `logic.svh` is included immediately before the SoC system instantiation
+  so `connections.svh` can reference signals it declares.
+  Implicit nets are disabled, so declare all signals explicitly.
+  It must drive three signals that the base ties off:
+  `fpga2hps_interrupts[31:0]` for FPGA-to-SoC level interrupts (GIC SPI `49 + bit`),
+  `hub_cnt_clk` and `hub_cnt[63:0]` for the timestamp hub counter input.
+  **Use interrupt bits 0 to 30 only.**
+  Since base 0.9, HDLCD drives line 31 (GIC SPI 80).
+  The hook still takes 32 bits and ignores the highest one.
+  Prior to `de25-nano-core-base` 0.6 there was a fourth signal, `emac_ptp_ref_clk`.
+  The base now drives it directly, as described below,
+  so a derived design that still drives it will fail to build with a multiple-driver error.
 
-### eth0's PTP clock from the FPGA
+Both SoC SPI masters (`spi0` and `spi1` in the kernel device tree) are routed to the FPGA
+and left unassigned to pins by the base so a derived design can use them.
+Each exposes its clock, MOSI and two active-low chip selects:
+`spim0_sclk`, `spim0_mosi`, `spim0_ss0_n`, `spim0_ss1_n` and the same for `spim1`.
+A derived design connects them to its own ports and enables the node in its overlay.
+The MISO inputs `spim0_miso` and `spim1_miso` are tied high by the top level after `logic.svh`
+unless the derived design claims them.
+For SPI master 0, add `` `define EXT_USES_SPIM0 `` and drive `spim0_miso`.
+For SPI master 1, use `EXT_USES_SPIM1` and `spim1_miso`.
+Designs that do not use SPI need nothing here.
+Up to base 0.6 the base routed SPI to pins 33, 35, 37, 39 and 40 of JP1 and JP2.
+Those pins are now free.
 
-An advanced feature, off by default: without it eth0 uses its own PTP clock and the base core
-does nothing here. [how-it-works.md](../how-it-works.md) has the user's view.
+Derived designs may use top-level ports along with `sys_clk_100` and `sys_clk_100_reset_n`,
+the 100 MHz system clock and its reset.
+The four 10 MHz inputs `jp1_1_10m`, `jp1_3_10m`, `jp2_1_10m` and `jp2_3_10m` may be read
+to timestamp them or feed another PLL through a fabric clock mux,
+but must never be driven.
+Their adjacent ground returns on pins 2 and 4 (`jp1_2_gnd` and so on) are also owned by the base.
+Up to release 0.3 of the base, `sys_clk_100` actually ran at 50 MHz.
+See `tcl/sys_pll.tcl` for the reason.
+A derived design timed from it on an older base, such as a soft UART's clock rate in its overlay,
+would be off by a factor of two.
 
-The SoC settings offer the MACs a PTP reference clock from the FPGA (`FPGA_EMAC_PTP_clk_en`,
-since HPS image 0.3). One bit chooses between it and the clock manager's for all three MACs:
-`ptp_clk_sel` in the system manager's TSN_GLOBAL register, clear after a cold reset. Linux's
-`dwmac-socfpga` sets it when a MAC's device tree node has `altr,f2h_ptp_ref_clk`, and nothing
-clears it until the next cold reset of the SoC, which an ordinary reboot is on this board
-(U-Boot's SPL says `Reset state: Cold`). That needs the kernel's fix (`de25-nano-mainline/v7.4`
-since `b29f229c8b04`) and `de25-nano-u-boot` 0.6 or later, whose TF-A lets Linux write the
-register. The rate: the SoC settings record the MACs' internal PTP clock as 400 MHz
-(`Periph_emac_ptp_freq_override`) and the kernel takes the rate of `ptp_ref` from the clock
-manager, so the clock from the FPGA must be 400 MHz too.
+### EMAC0's PTP clock from the FPGA
 
-Two things turn it on, and `de25-fpga set eth0-clock` keeps them together:
+This feature is off by default.
+Unless configured, EMAC0 uses its internal PTP clock and the base core does nothing here.
+See [how-it-works.md](../how-it-works.md#emac0s-ptp-clock-from-the-fpga) for the user view.
 
-- an overlay in `/boot/dtbo`, `eth0-fpga-clock.dtbo` (from `de25-nano-fpga-tools`), which puts
-  `altr,f2h_ptp_ref_clk` on `&gmac0`. The boot menu applies it with the core's overlay, so
-  Linux is told to use the FPGA's clock only when a core is loaded;
-- `/boot/firmware/eth0-clock.txt`, `eth0_clock=board` or `eth0_clock=jp1-3` (a pin), which
-  U-Boot's boot script reads to tell the core what to make the clock from.
+Since HPS image 0.3, the SoC settings expose an FPGA PTP reference clock input to the MACs, `FPGA_EMAC_PTP_clk_en`.
+A single bit, `ptp_clk_sel` in the System Manager's `TSN_GLOBAL` register,
+selects between the FPGA clock and the clock manager for all three MACs.
+It clears on a cold reset.
+Linux's `dwmac-socfpga` sets this bit when a MAC's device tree node has `altr,f2h_ptp_ref_clk`,
+and it remains set until the next cold SoC reset.
+A normal reboot on this board performs a cold reset.
+The SPL prints `Reset state: Cold`.
+Using this feature requires the kernel fix in `de25-nano-mainline/v7.4` from commit `b29f229c8b04`
+and `de25-nano-u-boot` 0.6 or later, whose TF-A permits Linux to write `TSN_GLOBAL`.
+Because the SoC settings record the MACs' internal PTP clock as 400 MHz (`Periph_emac_ptp_freq_override`)
+and the kernel takes the rate of `ptp_ref` from the clock manager,
+the FPGA must supply 400 MHz as well.
 
-The base core drives that input itself (`emac_ptp_ref_clk` in the top level) from
-`src/ptp_refclk.sv`, on the system clock:
+`de25-fpga set emac0-clock` manages the two files that enable it:
 
-- Out of reset it gives the input the system clock, as the base always has, and holds its
-  PLL in reset; no MAC counts it unless `ptp_clk_sel` is set. The PLL's reference mux is on the
-  board clock from configuration on, so the PLL has a running reference while it waits: on
-  derby, a PLL whose reference was a constant until U-Boot asked never locked.
-- The boot script, when `eth0-clock.txt` is there, writes SEL once after loading the core: a
-  pin, or 5 for the board clock (the system clock divided by 10). For a pin, the controller
-  first counts its edges over two 10 ms gates (each must be within 0.25% of 10 MHz). Then,
-  with the PLL held in reset, it sets the PLL's reference mux, releases the reset and waits
-  for a lock that holds for 1.3 ms, within 21 ms of the release. A pin that fails either check
-  is replaced by the board clock, the same way; then the input changes over to the PLL's
-  400 MHz and stays on it until the FPGA is reset or loaded again. Only if even the board
-  clock gives no lock does the input keep the system clock (FAILED). A later write to SEL is
-  ignored. So whenever Linux has been told to use the FPGA's clock, it is a 400 MHz clock.
-- The script waits for the outcome (1 ms for the board clock, 21 ms for a good pin, at most
-  62 ms; it gives up after 200 ms), says on the console what came of it, and keeps it in
-  `/boot/firmware/eth0-clock-result.txt`, rewritten only when it changes, where
-  `de25-fpga status` reads it. Without `eth0-clock.txt` it writes nothing to the core and
-  removes that file.
+- `/boot/dtbo/emac0-fpga-clock.dtbo`, from `de25-nano-fpga-tools`, which adds `altr,f2h_ptp_ref_clk` to `&gmac0`.
+  The boot menu applies it alongside the core overlay,
+  so Linux only selects the FPGA clock when a core image is loaded.
+- `/boot/firmware/emac0-clock.txt`, containing `emac0_clock=board` or a pin such as `emac0_clock=jp1-3`,
+  which U-Boot's boot script reads to tell the core which reference to use.
 
-The PLL is placed by an assignment at IOPLL_X121_Y31_N846, as are the base's two others at the
-sites they have been tested at (the system PLL at IOPLL_X106_Y53_N346, the pixel clock PLL at
-IOPLL_X121_Y6_N846), and `build.sh` fails if the fit put any of them anywhere else: a derived
-design keeps them, and cannot use those PLLs for something else. A PLL fed from the fabric does
-not lock at every site, and Quartus does not say so: the timing core's fit once put this one at
-IOPLL_X106_Y2_N346, the same type of PLL (HVIO fabric-feeding) with the same settings, and there
-it never locked, on a 10 MHz pin or on the board clock, held in reset until asked or released
-from the start; pinned at X121_Y31 the same core locked every time (derby, 7 December 2026).
-The routes Quartus reports explain it. A clock from the fabric enters the periphery only at
-the die's left and right edges (the REDMUX entries are at X0 and X121). At X121_Y31 the
-reference enters beside its own PLL's block; at X106_Y2, one of the middle blocks (banks 6A/6B,
-JP2's pins), it is carried along the edge block's wiring into the middle block, and a PLL fed
-that way never locks, though data travels that way well enough. Every PLL seen to work is
-either fed from the fabric in an edge block (X121_Y31, X121_Y6, X1_Y3) or fed by a dedicated pin
-of its own block (the system PLL at X106_Y53, a middle block). So a PLL fed from the fabric
-belongs in an edge block; Quartus 26.3 accepts one in a middle block without a word.
+The base core drives `emac_ptp_ref_clk` from `src/ptp_refclk.sv`, clocked by `sys_clk_100`.
+Out of reset it drives `emac_ptp_ref_clk` with `sys_clk_100`, as earlier base versions did,
+and holds its PLL in reset.
+No MAC uses it unless `ptp_clk_sel` is set.
+The PLL's reference mux defaults to the board clock from configuration onwards
+so the PLL sees a running input while waiting.
+On a real board, a PLL whose reference was static until U-Boot requested a lock never locked.
 
-Pin 3 of each header has no route to any PLL, and JP1 pin 1's only one is the system PLL's,
-so the reference reaches the PLL through a mux in the fabric. The mux may glitch when it
-changes, so it changes only while the PLL has been held in reset; the change of
-`emac_ptp_ref_clk` from the system clock to the PLL's output happens once, in U-Boot, before
-Linux starts the MAC.
+When `emac0-clock.txt` is present, `boot.scr` writes `SEL` once after loading the core:
+1 to 4 for a header pin, or 5 for the board clock (`sys_clk_100` divided by 10).
+For a pin, the controller first counts edges across two 10 ms gates.
+Each count must be within 0.25% of 10 MHz.
+Keeping the PLL in reset, it switches the reference mux, releases reset
+and waits up to 21 ms for a lock that holds continuously for 1.3 ms.
+If a pin fails either check, it falls back to the board clock using the same sequence.
+Once locked on either the pin or the board clock,
+it switches `emac_ptp_ref_clk` to the PLL's 400 MHz output until the FPGA is reset or reconfigured.
+If the board clock also fails to lock, it stays on `sys_clk_100` (`FAILED`).
+Subsequent writes to `SEL` are ignored.
+Whenever the outcome is `IN_USE`, EMAC0 has a 400 MHz clock.
+In the `FAILED` case Linux is still told to use the FPGA clock, and U-Boot prints a warning saying so.
 
-The registers, at 0x20010100 from the SoC (offset 0x10100 behind the lightweight bridge,
-beside Altera's own peripherals); 32 bits, reads only, except SEL:
+`boot.scr` polls for completion: 1 ms for the board clock, 21 ms for a valid pin,
+at most 62 ms, timing out at 200 ms.
+It logs the outcome on the console and saves it to `/boot/firmware/emac0-clock-result.txt`,
+rewritten only when changed, where `de25-fpga status` reads it.
+When `emac0-clock.txt` is absent, `boot.scr` leaves the controller alone and deletes the result file.
 
-| Offset | Name | |
+The PLL is pinned by assignment to `IOPLL_X121_Y31_N846`.
+The other two base PLLs are also pinned to tested sites:
+the system PLL at `IOPLL_X106_Y53_N346` and the pixel clock PLL at `IOPLL_X121_Y6_N846`.
+`build.sh` fails if the fitter moves any of them,
+so derived designs must preserve those assignments and cannot reuse those PLLs.
+
+Fabric-fed PLLs do not lock at every site, and Quartus gives no warning.
+A derived timing core once placed this PLL at `IOPLL_X106_Y2_N346`,
+the same HVIO fabric-feeding PLL type with identical settings.
+There it never locked on either a 10 MHz pin or the board clock, regardless of reset handling.
+Pinned to `X121_Y31`, the same core locked every time on one board on 7 December 2026.
+Quartus routing reports show why.
+Fabric clocks enter the periphery only at the left and right die edges,
+with `REDMUX` entries at `X0` and `X121`.
+At `X121_Y31` the reference enters beside the PLL's own block.
+At `X106_Y2`, a middle block serving banks 6A/6B and JP2's pins,
+it routes through edge-block wiring into the middle block.
+A PLL fed that way never locks, even though data passes that way without trouble.
+Every PLL seen to work is either fabric-fed in an edge block (`X121_Y31`, `X121_Y6`, `X1_Y3`)
+or fed by a dedicated pin in its own block, like the system PLL at `X106_Y53`, a middle block.
+Always place fabric-fed PLLs in an edge block.
+Quartus 26.3 silently accepts one in a middle block.
+
+Pin 3 of each header has no dedicated route to any PLL, and JP1 pin 1's only PLL is the system PLL.
+The reference therefore reaches the PLL through a fabric mux.
+Because a fabric mux can glitch when switching, it is only changed while the PLL is held in reset.
+Switching `emac_ptp_ref_clk` from the system clock to the PLL output happens once in U-Boot
+before Linux brings up the MAC.
+
+Control and status registers sit at `0x20010100` from the SoC,
+at offset `0x10100` behind the lightweight bridge alongside Altera's peripherals.
+All registers are 32-bit read-only except `SEL`:
+
+| Offset | Name | Description |
 |---|---|---|
-| 0x00 | ID | `0x30434b32` |
-| 0x04 | SEL | Write 1 to 4 (JP1 pin 1, JP1 pin 3, JP2 pin 1, JP2 pin 3) or 5 (the board clock): taken only while STATE is OFF, once after each reset. Reads what was asked for, 0 for nothing. |
-| 0x08 | STATUS | Bits 2:0 STATE: 0 OFF (nothing asked), 1 CHECKING, 2 IN_USE, 3 FAILED. Bits 6:4 SOURCE: the reference in use (1 to 5, as SEL), 0 if none. Bits 9:8 PIN: what became of a pin asked for: 0 nothing yet, 1 in use, 2 NO_SIGNAL (a count outside the window), 3 NO_LOCK. Bit 16: the PLL is locked now. Bit 17 LOST: the lock has dropped since IN_USE (kept until reset; the input stays on the PLL). Bit 18: the input is the PLL's output. |
-| 0x0C | COUNT | The pin's edges in the last 10 ms gate counted (100,000 at 10 MHz) |
-| 0x10 | EXPECT | 100,000 |
-| 0x14 | LOCKS | For diagnosis, the last attempt (since the PLL's reset was last released, frozen when it is held again): bits 15:0 how often the lock rose, 31:16 how often it fell |
-| 0x18 | RUN | For diagnosis, the last attempt: the longest the lock stayed high, in system clocks (saturates at 0xffffff) |
-| 0x1C | FIRST | For diagnosis, the last attempt: system clocks from the release to the first lock (about 0x2c00, 114 µs, on derby) |
+| `0x00` | `ID` | `0x30434b32` |
+| `0x04` | `SEL` | Write 1 to 4 (`JP1` pin 1, `JP1` pin 3, `JP2` pin 1, `JP2` pin 3) or 5 (board clock); accepted once after reset while `STATE` is `OFF`. Reads back the requested value, or 0 if none. |
+| `0x08` | `STATUS` | Bits 2:0 `STATE`: 0 `OFF`, 1 `CHECKING`, 2 `IN_USE`, 3 `FAILED`. Bits 6:4 `SOURCE`: active reference, 1 to 5 as in `SEL`, or 0 if none. Bits 9:8 `PIN`: pin outcome, 0 pending or none, 1 in use, 2 `NO_SIGNAL` (count outside window), 3 `NO_LOCK`. Bit 16: PLL currently locked. Bit 17 `LOST`: PLL lost lock after entering `IN_USE`; kept until reset, and the input stays on the PLL. Bit 18: `emac_ptp_ref_clk` driven by PLL. |
+| `0x0C` | `COUNT` | Edges counted on the selected pin during the last 10 ms gate; `100,000` at 10 MHz |
+| `0x10` | `EXPECT` | `100,000` |
+| `0x14` | `LOCKS` | Diagnostics for the last lock attempt since PLL reset release, frozen when re-asserted: bits 15:0 lock rising-edge count, bits 31:16 lock falling-edge count |
+| `0x18` | `RUN` | Diagnostics for the last attempt: longest continuous lock duration in `sys_clk_100` cycles, saturating at `0xffffff` |
+| `0x1C` | `FIRST` | Diagnostics for the last attempt: `sys_clk_100` cycles from reset release to first lock; about `0x2c00`, 114 µs, on a board |
 
-The bridges between the SoC and these registers carry no error responses, so reading
-0x20010100 with a core that does not have them (one built on an earlier base) does no harm:
-the ID is then not `0x30434b32`, and the boot script leaves the core alone and says that
-Linux is being told about a clock that is not there.
+The bridges between the SoC and these registers do not generate bus errors on unmapped reads.
+Reading `0x20010100` on an older core without this block is harmless:
+`ID` does not return `0x30434b32`,
+and `boot.scr` leaves the core untouched while warning that Linux has been configured for a clock the core does not provide.
 
-A derived design reads the four inputs if it wants them, and does not drive
-`emac_ptp_ref_clk` or set `altr,f2h_ptp_ref_clk` in its overlay: the base and
-`de25-fpga set eth0-clock` do that.
+A derived design may read the four 10 MHz inputs if needed,
+but must not drive `emac_ptp_ref_clk` or set `altr,f2h_ptp_ref_clk` in its overlay.
+The base design and `de25-fpga set emac0-clock` own that path.
 
-What a derived design must not do: change the SoC settings (`apply.sh` fails if it does),
-use a pin the base uses, or edit a file of the base's. If it needs something the hooks do
-not give, the hook belongs in the base.
+Derived designs must not change the SoC settings, reuse pins claimed by the base or edit base files directly.
+`apply.sh` enforces the SoC settings rule.
+If a derived design needs something the hooks do not expose, add the hook to the base design instead.
 
 ```
 fpga/build.sh DIR                                  # outputs in out/fpga/<name>/
 packages/mkdeb-core <name> <version> out/fpga/<name> out/packages
 ```
 
-`WORK` and `OUT` in the environment put the build tree and the outputs somewhere else, for
-a design in another repository. A derived build produces `fpga.rbf` and `fpga.dtbo` and no
-HPS image. Its overlay is the base's with the design's fragments added, and names the core,
-so that `de25-fpga` on the board can tell which core is running.
+Set `WORK` and `OUT` in the environment to place the build tree and outputs elsewhere,
+for instance when building from another repository.
+A derived build produces `fpga.rbf` and `fpga.dtbo`, with no HPS image.
+Its overlay merges the design's fragments onto the base overlay and records the core's name
+so `de25-fpga` can identify the running core.
 
 ### HDLCD
 
@@ -480,28 +516,27 @@ It samples about five of the 60 frames per second.
 
 ### The applied design, kept in its own repository
 
-The result of `apply.sh` is the complete design. A copy of it is kept in a copy of Altera's
-repository, on a branch that starts at Altera's tag:
+The complete Quartus project produced by `apply.sh` is mirrored in a fork of Altera's repository
+on a branch starting from Altera's tag:
 
 `https://github.com/jclark/agilex5-ed-hps-baseline`, branch `de25-nano-debian/26.1.1`
 
-Each release of this repository adds one commit to the branch, whose contents are exactly
-what `apply.sh` leaves when run on Altera's tag; the commit before it is the previous
-release's design. The branch is never edited by hand, and each commit message names the
-commit of this repository that made it. It is there so that the design can be built without
-the apply step, so that it survives Altera's repository changing, and so that there is a
-known good state to go back to when a newer Altera tag does not take the changes. A newer
-tag gets a new branch.
+Each release of this repository adds one commit whose tree matches the exact output of `apply.sh` on Altera's tag,
+parented on the previous release's commit.
+The branch is never edited by hand, and each commit message records the commit of this repository that produced it.
+Keeping this mirror lets you build without running the apply step, protects against upstream repository changes
+and provides a known-good reference if a future Altera tag breaks the patches.
+A new Altera tag gets a new branch.
 
-To build from that repository instead of applying the changes yourself:
+To build directly from the mirror instead of running `apply.sh`:
 
 ```
 DESIGN_REPO=https://github.com/jclark/agilex5-ed-hps-baseline DESIGN_REF=de25-nano-debian/26.1.1 fpga/build.sh
 ```
 
-To add a release's design to the branch, in a clone of that repository: run `apply.sh` on
-a clean checkout of Altera's tag, and commit the result with the branch's last commit as
-its parent. With a worktree, so that the branch's own checkout is left alone:
+To record a new release's design on that branch from a clone of the mirror,
+run `apply.sh` on a clean checkout of Altera's tag and create a commit with the branch's current tip as its parent.
+Using a detached worktree leaves the branch checkout untouched:
 
 ```
 git worktree add --detach ../applied <Altera's tag>
@@ -512,11 +547,11 @@ git add -A
 git commit-tree $(git write-tree) -p de25-nano-debian/26.1.1 -F <file with the message>
 ```
 
-That prints the new commit; `git merge --ff-only <commit>` on the branch takes it. For a new
-Altera tag, start a new branch at that tag instead and commit there in the ordinary way.
+Fast-forward the branch with `git merge --ff-only <commit>` using the hash printed above.
+For a new Altera tag, branch directly from that tag and commit normally.
 
-The result is the design this repository builds: compare its files with those of
-`work/fpga/base` after a build, or build from it, before publishing it.
+Before publishing, verify that the tree matches `work/fpga/base` from a clean build,
+or compile directly from the mirror.
 
 ## Commands
 
@@ -524,43 +559,55 @@ The result is the design this repository builds: compare its files with those of
 fpga/build.sh
 ```
 
-It clones Altera's tag into `work/fpga/base`, runs `apply.sh` on it, which ends by checking
-the SoC settings (a design that fails the check is not compiled, however often the build is
-run again), compiles with Altera's own `make build` (which also generates the Platform
-Designer output and builds the self-test firmware), builds the overlay, and splits the
-compiled design into the HPS image, with the SPL from Task B, and the core image. The
-compile takes about ten minutes and stops with an error if timing is not met.
+This clones Altera's tag into `work/fpga/base` and runs `apply.sh`, which verifies the SoC settings.
+A design that fails this check is never compiled, no matter how many times the build is run again,
+until `work/fpga/base` is deleted.
+It then runs Altera's `make build`, which generates the Platform Designer output and compiles the design.
+After `make build` finishes, `build.sh` builds the device tree overlay
+and splits the compiled `.sof` into the HPS image, combined with the SPL from Task B, and the core image.
+Compilation takes about ten minutes and fails if timing is not met.
 
-After changing a source, delete `work/fpga/base` and run it again: Altera's Makefile does
-not notice changed sources.
+After editing any FPGA source, remove `work/fpga/base` before rebuilding.
+Altera's Makefile does not detect modified source files.
 
-Check the result:
+Expected results:
 
-- `out/fpga/base/fpga.rbf` is about 1.9 MB, `hps.rpd` about 2.5 MB, `hps.jic` about 16.8 MB.
-- The compile's log ends its timing analysis with `Timing requirements were met`.
-- On the board (stage 2, with the base core selected): U-Boot prints
-  `FPGA reconfiguration OK!`; Linux has `/dev/ttyS1`, an HDLCD device in `/sys/class/drm`,
-  and the fan slows from its loud power-on speed.
+- `out/fpga/base/fpga.rbf` is about 1.9 MB, `hps.rpd` about 2.5 MB and `hps.jic` about 16.8 MB.
+- The compile log ends timing analysis with `Timing requirements were met`.
+- On a stage 2 board with the base core selected, U-Boot prints `FPGA reconfiguration OK!`,
+  Linux exposes `/dev/ttyS1` and an HDLCD device in `/sys/class/drm`,
+  and the fan slows down from its loud power-on speed.
 
-### eth0's PTP clock controller: simulation and formal checks
+### EMAC0's PTP clock controller: simulation and formal checks
 
 ```
 fpga/sim/run-ptp-refclk.sh
 fpga/formal/run.sh
 ```
 
-The simulation (Verilator 5, about three minutes, no Quartus and no board) runs eleven cases
-at the parameters the design is built with: nothing asked; a good 10 MHz, then lost; no signal
-and 1% low (both end on the board clock); a pin the PLL does not lock on (the board clock);
-nothing locking at all (FAILED); writes to SEL that must be ignored; a reset while locking; a
-lock that drops once while settling; the board clock asked for, locking and not. A good run
-ends with `RESULT: 0 errors`. The formal checks (OSS CAD Suite: `sby`, `yosys` with the slang
-plugin, `bitwuzla`; a few seconds) prove with small parameters, for every input sequence, that
-the mux changes only while the PLL has been held in reset, at most twice, that the input
-changes to the PLL only after a lasting lock and, for a pin, two good counts, that a pin that
-fails is never used, that the request is taken once, that a lost lock stays reported, and, by
-bounded checks, that a request always ends; they end with `formal: all passed` and every cover
-statement reached. Change the controller only with both passing.
+The Verilator 5 simulation takes about three minutes and needs neither Quartus nor a board.
+It runs eleven scenarios using production parameters:
+idle with no request;
+a valid 10 MHz input that later drops out;
+missing signal and 1% low frequency, both falling back to the board clock;
+a pin the PLL fails to lock on, falling back to the board clock;
+total lock failure (`FAILED`);
+ignored subsequent writes to `SEL`;
+reset during locking;
+a transient lock drop while settling;
+and direct board-clock requests, both locking and failing.
+A passing run ends with `RESULT: 0 errors`.
+
+The formal checks use OSS CAD Suite (`sby`, `yosys` with the `slang` plugin and `bitwuzla`) and take a few seconds.
+With scaled-down parameters, they prove over all possible input sequences
+that the mux only switches while the PLL is held in reset and at most twice,
+that the output switches to the PLL only after a sustained lock and two valid frequency gates for a pin,
+that a failing pin is never selected,
+that requests are accepted only once
+and that lock loss remains latched.
+Bounded checks also prove that every request terminates.
+A passing run ends with `formal: all passed` and every cover statement reached.
+Change the controller only with both simulation and formal checks passing.
 
 ### The video block's simulation
 
@@ -636,16 +683,17 @@ bursts of different lengths. To change the stalls, pass
 
 ```
 fpga/formal/run.sh          # seconds
-fpga/formal/run.sh all      # also the long ones, side by side
+fpga/formal/run.sh all      # includes the long proofs, run in parallel
 ```
+
+These use the same OSS CAD Suite toolchain as the clock controller.
 
 The pixel clock proof uses ABC PDR to check that the gates are mutually
 exclusive, every output edge comes from an input edge, and a ready clock
 matches the acknowledged request. Bitwuzla reaches both rates and a return
 to the fast clock after loss of lock.
 
-SymbiYosys uses the same tools as for eth0's clock controller. The AXI-Lite
-proof tracks each address, payload and response through stalls, simultaneous
+The AXI-Lite proof tracks each address, payload and response through stalls, simultaneous
 reads and writes, and reset. Its cover checks exercise both write orders,
 contention, stalled responses and recovery from reset. The AXI ID queue
 proof compares the circular queue with an independent shift register.
@@ -659,39 +707,42 @@ stall. The memory can reset at any time and the pixel side can report any
 FIFO position or request a restart. `memcover` and `stridecover` exercise an
 invalid plane, an unaligned buffer, stalls and reset during a request.
 
-What the video block does when the memory is
-late (a word not there in time is shown black and thrown away when it arrives, and the
-picture goes on at the right place) is checked with a small raster and a small FIFO:
+With a small raster and small FIFO, the remaining checks verify underflow behaviour:
+late words are rendered black and discarded on arrival while subsequent pixels stay aligned.
 
-- The pixel side alone, cut off from the memory side so that the FIFO looks empty or not and
-  a restart comes or not whenever the solver likes, and with the pixel PLL free to lose lock:
-  proved for every input sequence (`prove`) that the raster never stops and does not depend
-  on the memory, that a pixel not taken from the FIFO is black, that the words taken, the
-  words still to be thrown away and the word being shown always add up to the words whose
-  turn has come, and so that a word shown is the word of that place. `pixcover` reaches a
-  word shown after another was late in the same frame, two late at once, a late word thrown
-  away, and a frame's last word with none late.
-- The whole block with a memory that gives every pixel its own number, holds requests off
-  and answers as late as the solver likes: every pixel that comes out is black or the right
-  one, and the memory port keeps its rules. On one clock for both sides for 420 clocks, about
-  three frames (`same`, 15 minutes); on two unrelated clocks through the first frame (`bmc`,
-  and `relock` with the pixel PLL losing lock at any time). `good`: with a memory that keeps
-  up, no pixel of a started frame is black. `cover` and `samecover` reach a whole frame,
-  running out and going on in the same frame, and (`samecover`) a whole frame after one that
-  ran out.
+The pixel-side checks isolate the pixel domain from memory
+so the FIFO can appear empty or not and frame restarts can occur at any cycle,
+with the pixel PLL free to lose lock.
+`prove` verifies for all input sequences that raster timing never stalls and is independent of memory,
+unconsumed pixels output black
+and the count of consumed words, pending discards and current output always matches the expected pixel position,
+so any word shown is the word for that place.
+`pixcover` checks reachability of recovery after a late word in the same frame,
+two simultaneous late words, discarding a late word and completing a clean frame.
 
-`run.sh` runs the reader and pixel proofs and their cover tasks. `run.sh all` adds the whole-block
-checks. For the previous reader, side by side on one machine
-they took between four minutes and three hours. The whole-block checks assume no memory reset in mid-run.
-A cover task that does not reach all its statements is a failure: the first versions of the
-two-clock checks passed with clocks that never ran. Change the video block only with
-`run.sh` and the simulation passing, and `run.sh all` before a release.
+The full-block checks pair the video block with a memory model
+that tags every pixel with its expected value and can stall or delay responses arbitrarily.
+Every output pixel is either black or the exact expected pixel, and the memory port obeys its protocol.
+`same` checks this on a shared clock for 420 cycles, about three frames.
+`bmc` checks two asynchronous clocks through the first frame,
+and `relock` does the same while allowing arbitrary pixel PLL lock loss.
+`good` proves that when memory keeps up, no pixel of a started frame is black.
+`cover` and `samecover` verify reachability of a full frame, mid-frame underflow and recovery,
+and for `samecover` a clean frame following an underflowed frame.
+
+`run.sh` runs the reader and pixel proofs and their cover tasks.
+`run.sh all` adds the full-block checks.
+With the reader of base 0.7, running in parallel on one machine, those took between 4 minutes and 3 hours.
+Mid-run resets of the memory side are not modelled in the full-block checks.
+Any unreached cover statement fails the run.
+Early two-clock proofs passed vacuously with stopped clocks.
+Require `run.sh` and simulation to pass for every video block edit, and run `run.sh all` before a release.
 
 ### HDMI pin timing
 
-The HDMI transmitter (ADV7513) samples the pixel data on a clock from the FPGA. The overlay
-sets `adi,clock-delay` to −800 ps, measured on one board. Check the HDMI timing
-after a new fit.
+The ADV7513 HDMI transmitter samples pixel data on a clock from the FPGA.
+The overlay sets `adi,clock-delay` to -800 ps, chosen from measurements on a board.
+If a build changes HDMI pin timing, re-check it:
 
 ```
 cd work/fpga/base/agilex5-ed-hps-baseline/terasic-de25-nano-devkit/baseline-a55
@@ -720,7 +771,9 @@ for older cores only. The driver owns the transmitter on HDLCD cores.
 fpga/overlay/build.sh
 ```
 
-It needs only `dtc`. It fills the frame buffer's address and size into the template from
-`src/hdmi_scanout.sv`, adds the core's name, and compiles it. The overlay refers to the
-kernel's device tree by label (`&uart0`, `&gmac0`, `&i2c0`, `&i2c2`, `&i2c3`, `&soc`,
-`&intc`), which is why Task K builds that tree with symbols.
+This requires only `dtc`.
+It substitutes the frame buffer address and size from `src/hdmi_scanout.sv` into the template,
+adds the core's name and compiles the overlay.
+Because the overlay references kernel device tree nodes by label
+(`&uart0`, `&gmac0`, `&i2c0`, `&i2c2`, `&i2c3`, `&soc`, `&intc`),
+Task K compiles the kernel device tree with symbols enabled (`dtc -@`).

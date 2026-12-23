@@ -2,10 +2,12 @@
 # main): exactly the .deb files listed here. One line each: package, version, the repository
 # and release tag it is an asset of, the asset name, its SHA-256. Kept by apt/add and
 # apt/remove (apt/README.md); a push to main that changes it changes every board.
-de25-nano-archive-keyring            0.2                                jclark/de25-nano-debian    v0.3.1   de25-nano-archive-keyring_0.2_all.deb 50336ef6e189d2615b345973cd1ef86af3ed410c3909b64e777c20f4db55703f
-de25-nano-core-base                  0.6                                jclark/de25-nano-debian    v0.3.1   de25-nano-core-base_0.6_arm64.deb 26bd536e273e19adbc83b681e5198ae4f49cb77d62ea382101590ceec42146a2
-de25-nano-fpga-tools                 0.5                                jclark/de25-nano-debian    v0.3.1   de25-nano-fpga-tools_0.5_all.deb 3725fded67ddfa250ba69dcfb0d7b37b1bc5ee353b8ca6ded438ba5ec39d6849
-de25-nano-hps-image-base             0.3                                jclark/de25-nano-debian    v0.3     de25-nano-hps-image-base_0.3_arm64.deb a56cbc21cf5e565df7e4da0dfbccce91e9e66d7054adbbbb1feca6716fe61b4d
-de25-nano-u-boot                     0.7                                jclark/de25-nano-debian    v0.3.1   de25-nano-u-boot_0.7_arm64.deb 18b60a458f00520db6125dbd2419ecd2594c00389f2e39ed26305ba5c21a453e
-linux-image-7.4.0-rc6-de25-nano-202612070055-g50770a6db3c1 7.4.0~rc6+202612070055-2           jclark/de25-nano-debian    v0.3.1   linux-image-7.4.0-rc6-de25-nano-202612070055-g50770a6db3c1_7.4.0.rc6.202612070055-2_arm64.deb a2b57a172a89ee086fa6fd304d629a5da6834a631dda61e6821646aed72f5bbb
-linux-image-de25-nano                7.4.0~rc6+202612070055.2           jclark/de25-nano-debian    v0.3.1   linux-image-de25-nano_7.4.0.rc6.202612070055.2_arm64.deb fa3db714e39a0f433cd153c0f007f5773bf06045c0fb28806872438a1fa614af
+de25-nano-archive-keyring            0.3                                jclark/de25-nano-debian    v0.4     de25-nano-archive-keyring_0.3_all.deb 21b7f7849a4ce4a9599ab86d1896b5130278ef13abdad0f8edcdaae960755232
+de25-nano-core-base                  0.8                                jclark/de25-nano-debian    v0.5     de25-nano-core-base_0.8_arm64.deb caf9906763c9c989340d55248d3ac8393d2d381349d013deca2cc15b36ba7b62
+de25-nano-fpga-tools                 0.7                                jclark/de25-nano-debian    v0.5     de25-nano-fpga-tools_0.7_all.deb 1eae65af87c87e6d422b6528becccfff96711fc235bf618225c8de84938d2e23
+de25-nano-hps-image-base             0.4                                jclark/de25-nano-debian    v0.5     de25-nano-hps-image-base_0.4_arm64.deb a08ff5d389f7100379b2968c69e78ba3985e32c8bde7ebd23f0296f5959feecb
+de25-nano-u-boot                     0.9                                jclark/de25-nano-debian    v0.5     de25-nano-u-boot_0.9_arm64.deb aa462e3da904b1e6cd1df2d53bf380e334ef7150f0b7276d79993a7378fff12e
+linux-headers-7.4.0-de25-nano-202612210149-g92d997605dbf 7.4.0+202612210149-3               jclark/de25-nano-debian    v0.5     linux-headers-7.4.0-de25-nano-202612210149-g92d997605dbf_7.4.0.202612210149-3_arm64.deb 8bb18c6c647dd7c7397ef33b5211e0a06d23c84ff7f2a428ce4af0c20d42aba6
+linux-headers-de25-nano              7.4.0+202612210149.3               jclark/de25-nano-debian    v0.5     linux-headers-de25-nano_7.4.0.202612210149.3_arm64.deb 4d956007cd72720aaf713521e53c24eb12e7909fb8146dec950727686d52321c
+linux-image-7.4.0-de25-nano-202612210149-g92d997605dbf 7.4.0+202612210149-3               jclark/de25-nano-debian    v0.5     linux-image-7.4.0-de25-nano-202612210149-g92d997605dbf_7.4.0.202612210149-3_arm64.deb 0a1ad91d3b8f787f9381a2d35a7e254d931942ddb1c9e2c2a7eee7d3ab5ed711
+linux-image-de25-nano                7.4.0+202612210149.3               jclark/de25-nano-debian    v0.5     linux-image-de25-nano_7.4.0.202612210149.3_arm64.deb 7e38ed36f43f6b1b13eee83ef60b2f5d3a4e7e87d6aa95d5bbb1dcd725fb88fe

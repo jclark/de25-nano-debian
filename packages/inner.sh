@@ -8,6 +8,7 @@
 #   inner.sh core      NAME HPS-IMAGE VERSION INDIR OUTDIR   INDIR holds fpga.rbf and fpga.dtbo
 #   inner.sh keyring   VERSION KEY OUTDIR                    KEY is the archive's public key
 #   inner.sh kernel    KERNEL-DEB OUTDIR                     the package that names the kernel
+#   inner.sh headers   HEADERS-DEB OUTDIR                    the package that names its headers
 #   inner.sh hps-check HPS-IMAGE-DEB RBF                     no package: the core loads on that image
 set -eu
 umask 022       # the modes in the packages do not depend on who builds them
@@ -72,7 +73,7 @@ tools)
     install -m 644 "$t/de25-fan.default" "$stage/etc/default/de25-fan"
     gzip -9n -c "$t/man/de25-fpga.8" > "$stage/usr/share/man/man8/de25-fpga.8.gz"
     install -d "$stage/usr/lib/de25-nano"
-    dtc -q -I dts -O dtb -o "$stage/usr/lib/de25-nano/eth0-fpga-clock.dtbo" "$t/eth0-fpga-clock.dtso"
+    dtc -q -I dts -O dtb -o "$stage/usr/lib/de25-nano/emac0-fpga-clock.dtbo" "$t/emac0-fpga-clock.dtso"
     echo /etc/default/de25-fan > "$stage/DEBIAN/conffiles"
     copyright de25-nano-fpga-tools < "$here/../LICENSE"
     script postinst <<'EOF'
@@ -94,8 +95,10 @@ if [ "$1" = remove ]; then
 fi
 EOF
     # It cannot manage release 0.2's boot package, whose HPS image is where it does not look:
-    # an upgrade that cannot remove that package (apt upgrade) keeps the old tools too.
-    EXTRA_FIELDS="Breaks: de25-nano-boot-base (<< 0.3)" \
+    # an upgrade that cannot remove that package (apt upgrade) keeps the old tools too. And
+    # it names the PTP clock setting emac0-clock, which U-Boot's boot script reads only from
+    # 0.8 on (0.7 read eth0-clock.txt).
+    EXTRA_FIELDS="Breaks: de25-nano-boot-base (<< 0.3), de25-nano-u-boot (<< 0.8)" \
     control de25-nano-fpga-tools "$version" all "u-boot-menu, mtd-utils, i2c-tools, kmod" \
         "DE25-Nano: de25-fpga, for the FPGA's core image and the flash" <<'EOF'
 de25-fpga chooses the core image that U-Boot loads into the FPGA at boot, and has the
@@ -113,7 +116,9 @@ u-boot)
     d=$stage/usr/lib/de25-nano/u-boot
     install -d "$d"
     install -m 644 "$itb" "$d/u-boot.itb"
-    mkimage -A arm64 -T script -C none -n "DE25-Nano boot script" -d "$here/boot/boot.cmd" "$d/boot.scr" >/dev/null
+    # mkimage puts a date in the script's header: a fixed one, so that the same boot.cmd gives
+    # the same boot.scr (check-versions.sh compares the package with the listed one).
+    SOURCE_DATE_EPOCH=0 mkimage -A arm64 -T script -C none -n "DE25-Nano boot script" -d "$here/boot/boot.cmd" "$d/boot.scr" >/dev/null
     chmod 644 "$d/boot.scr"
     # The board's device tree where boot.scr looks for it, for kernels that have it elsewhere
     # (dtb-link): when this package is installed, and when a kernel is installed or removed.
@@ -142,7 +147,7 @@ if [ "$1" = configure ]; then
     de25-fpga hook u-boot
 fi
 EOF
-    control de25-nano-u-boot "$version" arm64 "de25-nano-fpga-tools (>= 0.3)" \
+    control de25-nano-u-boot "$version" arm64 "de25-nano-fpga-tools (>= 0.6)" \
         "DE25-Nano: U-Boot and its boot script, for the SD card" <<'EOF'
 U-Boot (with TF-A's BL31 inside u-boot.itb) and the boot script that go on the SD
 card's FAT partition. The SPL in the board's flash loads u-boot.itb; it works whatever
@@ -268,6 +273,29 @@ so that upgrading this package installs it. A kernel installed that way can be r
 by "apt autoremove" once a newer one is installed; apt keeps the running kernel.
 EOF
     finish linux-image-de25-nano "$version" arm64 "$out"
+    ;;
+headers)
+    hdeb=$1; out=$2
+    hpkg=$(dpkg-deb -f "$hdeb" Package); hver=$(dpkg-deb -f "$hdeb" Version)
+    # The same version as linux-image-de25-nano's (above), from the headers package of the
+    # same kernel.
+    case $hpkg:$hver in
+    linux-headers-*-de25-nano-*:*+[0-9]*-[0-9]*) ;;
+    *) echo "inner.sh: $hpkg $hver is not a headers package of kernel/build.sh" >&2; exit 1 ;;
+    esac
+    version=${hver%-*}.${hver##*-}
+    copyright linux-headers-de25-nano < "$here/../LICENSE"
+    # gcc-14: the compiler the kernel was built with (trixie's), as Debian's headers packages
+    # depend on theirs. A module build with these headers runs "gcc" (Debian's headers name
+    # gcc-14 itself, through a change to the kernel's Makefile that mainline does not have),
+    # which is the gcc package's, gcc 14 in trixie, and make.
+    control linux-headers-de25-nano "$version" arm64 "$hpkg (= $hver), gcc-14, gcc (>= 4:14), make" \
+        "DE25-Nano: the headers of the newest kernel built for the board" <<EOF
+Depends on the headers package of the newest kernel built by $home,
+the one linux-image-de25-nano depends on, so that upgrading both together installs the
+headers for the new kernel. dkms builds its modules for a kernel with them.
+EOF
+    finish linux-headers-de25-nano "$version" arm64 "$out"
     ;;
 hps-check)
     deb=$1; rbf=$2

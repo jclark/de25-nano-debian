@@ -223,17 +223,21 @@ else
     echo "No fpga.rbf on the card: booting without a core image"
 fi
 
-# eth0's PTP clock from the FPGA (how-it-works.md, "eth0's PTP clock from the FPGA"). Off by
-# default: eth0 then uses its own clock and nothing here touches the core. "de25-fpga set
-# eth0-clock" turns it on: it puts eth0-clock.txt beside this script, naming what the FPGA makes
-# eth0's clock from (eth0_clock=board, or a pin: jp1-1, jp1-3, jp2-1, jp2-3), and an overlay in
-# /boot/dtbo that tells Linux to take eth0's clock from the FPGA, which the boot menu applies
-# with the core's overlay. Here the core is asked, once, to make eth0's 400 MHz from that
-# reference. A pin must pass a check first (10 MHz, and the PLL locks on it); if it fails, the
-# core uses the board clock instead, so that the clock Linux is told about is always there.
-# The outcome goes to the console and to eth0-clock-result.txt beside this script (written only
+# EMAC0's PTP clock from the FPGA (how-it-works.md, "EMAC0's PTP clock from the FPGA"). EMAC0
+# is the SoC's first Ethernet MAC, the board's Ethernet port. Off by default: EMAC0 then uses
+# its own PTP clock and nothing here touches the core. "de25-fpga set emac0-clock" turns it
+# on: it puts emac0-clock.txt beside this script, naming what the FPGA makes EMAC0's PTP
+# clock from (emac0_clock=board, or a pin: jp1-1, jp1-3, jp2-1, jp2-3), and an overlay in
+# /boot/dtbo that tells Linux to take EMAC0's PTP clock from the FPGA, which the boot menu
+# applies with the core's overlay. Here the core is asked, once, to make EMAC0's 400 MHz from
+# that reference. A pin must pass a check first (10 MHz, and the PLL locks on it).
+# If the pin fails, the core makes the clock from the board clock instead.
+# If the PLL cannot lock on the board clock either, the core makes no clock.
+# Linux still uses the FPGA's clock input, so the PHC runs at the wrong rate.
+# This script prints a warning on the console.
+# The outcome goes to the console and to emac0-clock-result.txt beside this script (written only
 # when it changes), for "de25-fpga status":
-#   eth0_clock_result=<state> <source> <pin> <pin result> [<count>]
+#   emac0_clock_result=<state> <source> <pin> <pin result> [<count>]
 # state in-use, failed, no-answer, no-core or no-block; source the reference in use (board, a
 # pin, none); pin the pin asked for (or none); pin result what became of it (in-use, no-signal,
 # no-lock, none); count the pin's edges in 10 ms.
@@ -243,122 +247,122 @@ fi
 # pin, edges in 10 ms; 10 MHz gives 0x186a0). Reading them is safe also with a core that has
 # none: the bridges to them carry no error responses.
 # Memory used: 0x98000000 and 0x98100000 small text files.
-setenv eth0_clock
-if test -e mmc 0:1 eth0-clock.txt; then
-    if load mmc 0:1 0x98000000 eth0-clock.txt; then
-        env import -t 0x98000000 ${filesize} eth0_clock
+setenv emac0_clock
+if test -e mmc 0:1 emac0-clock.txt; then
+    if load mmc 0:1 0x98000000 emac0-clock.txt; then
+        env import -t 0x98000000 ${filesize} emac0_clock
     fi
-    if test -z "${eth0_clock}"; then
-        setenv eth0_clock board
+    if test -z "${emac0_clock}"; then
+        setenv emac0_clock board
     fi
-    setenv eth0_clock_sel 5
-    setenv eth0_clock_pin none
-    if test "${eth0_clock}" = jp1-1; then
-        setenv eth0_clock_sel 1
+    setenv emac0_clock_sel 5
+    setenv emac0_clock_pin none
+    if test "${emac0_clock}" = jp1-1; then
+        setenv emac0_clock_sel 1
     fi
-    if test "${eth0_clock}" = jp1-3; then
-        setenv eth0_clock_sel 2
+    if test "${emac0_clock}" = jp1-3; then
+        setenv emac0_clock_sel 2
     fi
-    if test "${eth0_clock}" = jp2-1; then
-        setenv eth0_clock_sel 3
+    if test "${emac0_clock}" = jp2-1; then
+        setenv emac0_clock_sel 3
     fi
-    if test "${eth0_clock}" = jp2-3; then
-        setenv eth0_clock_sel 4
+    if test "${emac0_clock}" = jp2-3; then
+        setenv emac0_clock_sel 4
     fi
-    if test "${eth0_clock_sel}" != 5; then
-        setenv eth0_clock_pin ${eth0_clock}
+    if test "${emac0_clock_sel}" != 5; then
+        setenv emac0_clock_pin ${emac0_clock}
     else
-        if test "${eth0_clock}" != board; then
-            echo "*** eth0 clock: eth0-clock.txt names no reference (${eth0_clock}): the board clock ***"
+        if test "${emac0_clock}" != board; then
+            echo "*** EMAC0 PTP clock: emac0-clock.txt names no reference (${emac0_clock}): the board clock ***"
         fi
     fi
     if test "${core_loaded}" != yes; then
-        setenv eth0_clock_result "no-core none ${eth0_clock_pin} none"
-        echo "eth0 clock: no core image loaded: eth0 keeps its own clock"
+        setenv emac0_clock_result "no-core none ${emac0_clock_pin} none"
+        echo "EMAC0 PTP clock: no core image loaded: EMAC0 keeps its own PTP clock"
     else
-        setexpr.l eth0_clock_id *0x20010100
-        if test "${eth0_clock_id}" != 30434b32; then
-            setenv eth0_clock_result "no-block none ${eth0_clock_pin} none"
-            echo "*** eth0 clock: this core cannot make eth0 PTP clock, but Linux is told to take it from the FPGA ***"
-            echo "*** Select a core built on de25-nano-core-base 0.6 or later, or run: sudo de25-fpga set eth0-clock internal ***"
+        setexpr.l emac0_clock_id *0x20010100
+        if test "${emac0_clock_id}" != 30434b32; then
+            setenv emac0_clock_result "no-block none ${emac0_clock_pin} none"
+            echo "*** EMAC0 PTP clock: this core cannot make the EMAC0 PTP clock, but Linux is told to take it from the FPGA ***"
+            echo "*** Select a core built on de25-nano-core-base 0.6 or later, or run: sudo de25-fpga set emac0-clock internal ***"
         else
-            mw.l 0x20010104 ${eth0_clock_sel}
+            mw.l 0x20010104 ${emac0_clock_sel}
             # At most 20 waits of 10 ms: the core takes about 1 ms for the board clock, 21 ms for
             # a good pin, 11 or 42 for a pin that fails, 62 if nothing locks.
-            setenv eth0_clock_n 0
-            setenv eth0_clock_state 1
-            while test "${eth0_clock_state}" = 1 && test "${eth0_clock_n}" != 14; do
+            setenv emac0_clock_n 0
+            setenv emac0_clock_state 1
+            while test "${emac0_clock_state}" = 1 && test "${emac0_clock_n}" != 14; do
                 sleep 0.01
-                setexpr eth0_clock_n ${eth0_clock_n} + 1
-                setexpr.l eth0_clock_st *0x20010108
-                setexpr eth0_clock_state ${eth0_clock_st} % 8
+                setexpr emac0_clock_n ${emac0_clock_n} + 1
+                setexpr.l emac0_clock_st *0x20010108
+                setexpr emac0_clock_state ${emac0_clock_st} % 8
             done
-            setexpr eth0_clock_src ${eth0_clock_st} / 10
-            setexpr eth0_clock_src ${eth0_clock_src} % 8
-            setexpr eth0_clock_pr ${eth0_clock_st} / 100
-            setexpr eth0_clock_pr ${eth0_clock_pr} % 4
-            setexpr.l eth0_clock_count *0x2001010c
-            setenv eth0_clock_source none
-            if test "${eth0_clock_src}" = 5; then
-                setenv eth0_clock_source board
+            setexpr emac0_clock_src ${emac0_clock_st} / 10
+            setexpr emac0_clock_src ${emac0_clock_src} % 8
+            setexpr emac0_clock_pr ${emac0_clock_st} / 100
+            setexpr emac0_clock_pr ${emac0_clock_pr} % 4
+            setexpr.l emac0_clock_count *0x2001010c
+            setenv emac0_clock_source none
+            if test "${emac0_clock_src}" = 5; then
+                setenv emac0_clock_source board
             fi
-            if test "${eth0_clock_src}" != 0 && test "${eth0_clock_src}" != 5; then
-                setenv eth0_clock_source ${eth0_clock_pin}
+            if test "${emac0_clock_src}" != 0 && test "${emac0_clock_src}" != 5; then
+                setenv emac0_clock_source ${emac0_clock_pin}
             fi
-            setenv eth0_clock_pin_result none
-            if test "${eth0_clock_pr}" = 1; then
-                setenv eth0_clock_pin_result in-use
+            setenv emac0_clock_pin_result none
+            if test "${emac0_clock_pr}" = 1; then
+                setenv emac0_clock_pin_result in-use
             fi
-            if test "${eth0_clock_pr}" = 2; then
-                setenv eth0_clock_pin_result no-signal
-                echo "*** eth0 clock: no 10 MHz on ${eth0_clock_pin} (0x${eth0_clock_count} edges in 10 ms, 10 MHz gives 0x186a0) ***"
+            if test "${emac0_clock_pr}" = 2; then
+                setenv emac0_clock_pin_result no-signal
+                echo "*** EMAC0 PTP clock: no 10 MHz on ${emac0_clock_pin} (0x${emac0_clock_count} edges in 10 ms, 10 MHz gives 0x186a0) ***"
             fi
-            if test "${eth0_clock_pr}" = 3; then
-                setenv eth0_clock_pin_result no-lock
-                echo "*** eth0 clock: the PLL did not lock on ${eth0_clock_pin} ***"
+            if test "${emac0_clock_pr}" = 3; then
+                setenv emac0_clock_pin_result no-lock
+                echo "*** EMAC0 PTP clock: the PLL did not lock on ${emac0_clock_pin} ***"
             fi
-            setenv eth0_clock_state_name no-answer
-            if test "${eth0_clock_state}" = 2; then
-                setenv eth0_clock_state_name in-use
-                if test "${eth0_clock_source}" = board && test "${eth0_clock_pin}" != none; then
-                    echo "*** eth0 clock: 400 MHz made from the board clock instead ***"
+            setenv emac0_clock_state_name no-answer
+            if test "${emac0_clock_state}" = 2; then
+                setenv emac0_clock_state_name in-use
+                if test "${emac0_clock_source}" = board && test "${emac0_clock_pin}" != none; then
+                    echo "*** EMAC0 PTP clock: 400 MHz made from the board clock instead ***"
                 else
-                    if test "${eth0_clock_source}" = board; then
-                        echo "eth0 clock: 400 MHz made from the board clock"
+                    if test "${emac0_clock_source}" = board; then
+                        echo "EMAC0 PTP clock: 400 MHz made from the board clock"
                     else
-                        echo "eth0 clock: 400 MHz made from the 10 MHz on ${eth0_clock_source}"
+                        echo "EMAC0 PTP clock: 400 MHz made from the 10 MHz on ${emac0_clock_source}"
                     fi
                 fi
             fi
-            if test "${eth0_clock_state}" = 3; then
-                setenv eth0_clock_state_name failed
+            if test "${emac0_clock_state}" = 3; then
+                setenv emac0_clock_state_name failed
             fi
-            if test "${eth0_clock_state_name}" != in-use; then
-                echo "*** eth0 clock: the core gave eth0 no clock (${eth0_clock_state_name}), but Linux is told to take it from the FPGA ***"
-                echo "*** Run: sudo de25-fpga set eth0-clock internal, then reboot ***"
+            if test "${emac0_clock_state_name}" != in-use; then
+                echo "*** EMAC0 PTP clock: the core gave EMAC0 no PTP clock (${emac0_clock_state_name}), but Linux is told to take it from the FPGA ***"
+                echo "*** Run: sudo de25-fpga set emac0-clock internal, then reboot ***"
             fi
-            setenv eth0_clock_result "${eth0_clock_state_name} ${eth0_clock_source} ${eth0_clock_pin} ${eth0_clock_pin_result} 0x${eth0_clock_count}"
+            setenv emac0_clock_result "${emac0_clock_state_name} ${emac0_clock_source} ${emac0_clock_pin} ${emac0_clock_pin_result} 0x${emac0_clock_count}"
         fi
     fi
     # The result, for de25-fpga status: written only when it differs from what the card has.
     # The export ends with a zero byte, which is left out.
-    env export -t 0x98000000 eth0_clock_result
-    setexpr eth0_clock_len ${filesize} - 1
-    setenv eth0_clock_same no
-    if test -e mmc 0:1 eth0-clock-result.txt; then
-        if load mmc 0:1 0x98100000 eth0-clock-result.txt; then
-            if test "${filesize}" = "${eth0_clock_len}"; then
-                if cmp.b 0x98000000 0x98100000 ${eth0_clock_len}; then
-                    setenv eth0_clock_same yes
+    env export -t 0x98000000 emac0_clock_result
+    setexpr emac0_clock_len ${filesize} - 1
+    setenv emac0_clock_same no
+    if test -e mmc 0:1 emac0-clock-result.txt; then
+        if load mmc 0:1 0x98100000 emac0-clock-result.txt; then
+            if test "${filesize}" = "${emac0_clock_len}"; then
+                if cmp.b 0x98000000 0x98100000 ${emac0_clock_len}; then
+                    setenv emac0_clock_same yes
                 fi
             fi
         fi
     fi
-    if test "${eth0_clock_same}" != yes; then
-        fatwrite mmc 0:1 0x98000000 eth0-clock-result.txt ${eth0_clock_len}
+    if test "${emac0_clock_same}" != yes; then
+        fatwrite mmc 0:1 0x98000000 emac0-clock-result.txt ${emac0_clock_len}
     fi
 else
-    if test -e mmc 0:1 eth0-clock-result.txt; then
-        fatrm mmc 0:1 eth0-clock-result.txt
+    if test -e mmc 0:1 emac0-clock-result.txt; then
+        fatrm mmc 0:1 emac0-clock-result.txt
     fi
 fi

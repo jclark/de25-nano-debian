@@ -10,7 +10,7 @@
 #
 # Each way of upgrading starts from a fresh copy of the old card, with its FAT partition
 # mounted at /boot/firmware, and its own /dev with no flash device:
-#   documented         as install.md says: the keyring package, linux-image-de25-nano, full-upgrade;
+#   documented         the keyring package, linux-image-de25-nano, full-upgrade;
 #                      then autoremove, and the old kernel removed
 #   full-upgrade-only  full-upgrade without installing linux-image-de25-nano first
 #   by-hand            apt install of all the .deb files
@@ -43,6 +43,9 @@ case $old in *.xz) xz -dc "$old" > "$w/in/card.img" ;; *) cp "$old" "$w/in/card.
 
 if [ -n "${2:-}" ]; then
     cp "$2"/*.deb "$w/debs/"
+    # Not the headers: a card does not have them, and they need gcc from Debian's archive,
+    # which the test leaves out.
+    rm -f "$w"/debs/linux-headers-*.deb
 else
     . "$top/packages/VERSIONS"
     o=$top/out/packages; boot=$(cat "$top/fpga/BOOT_NAME")
@@ -55,6 +58,6 @@ else
     cp "$o"/linux-image-de25-nano_*_arm64.deb "$top"/out/kernel/linux-image-*_arm64.deb "$w/debs/" || fail "no kernel packages: make packages"
 fi
 
-docker build -q -t de25-nano-sdimage "$top/sdimage" >/dev/null
-docker run --rm --privileged -v "$w/in":/in:ro -v "$w/debs":/debs:ro -v "$w/logs":/out \
+docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sdimage "$top/sdimage" >/dev/null
+docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" --privileged -v "$w/in":/in:ro -v "$w/debs":/debs:ro -v "$w/logs":/out \
     -v "$top/sdimage/upgrade/inner.sh":/inner.sh:ro de25-nano-sdimage sh /inner.sh

@@ -6,6 +6,10 @@
 #   make test        also boot the image in QEMU and check it
 #   make u-boot | kernel | fpga | packages | image
 #                    one task, and whatever it needs that is out of date
+#   make tools-package | u-boot-package | keyring-package | kernel-package
+#        | hps-image-package | core-package
+#                    one package, in out/packages/, and only what it is made from: the
+#                    U-Boot package needs U-Boot alone, not the kernel or the FPGA design
 #   make example     the example design built on the base (fpga/example)
 #   make upgrade-test  upgrade release 0.2's card to these packages in a chroot, and check it
 #                    (OLD=<image> for another release's card)
@@ -29,7 +33,8 @@
 
 SHELL := /bin/sh
 .DELETE_ON_ERROR:
-.PHONY: all u-boot kernel fpga packages image test example release upgrade-test FORCE
+.PHONY: all u-boot kernel fpga packages image test example release upgrade-test FORCE \
+	tools-package u-boot-package keyring-package kernel-package hps-image-package core-package
 all: image
 
 # run LETTER COMMAND: run a task with its output in a log
@@ -51,13 +56,16 @@ src = $(shell find $(1) -type f ! -name README.md 2>/dev/null)
 UBOOT := out/u-boot/u-boot.itb
 SPL := out/u-boot/u-boot-spl-dtb.hex
 u-boot: $(UBOOT)
+# The SPL is replaced only when its contents change (u-boot/build.sh), so that a change to
+# U-Boot alone does not make the FPGA design again.
 $(UBOOT): $(call src,u-boot)
 	$(call run,B,u-boot/build.sh)
-	@touch $(UBOOT) $(SPL)
+	@touch $(UBOOT)
 $(SPL): $(UBOOT) ;
 
 # ---- Task K: the kernel
 # work/kernel-head holds the commit the branch is at; it changes only when the branch moves.
+# kernel/build.sh, run by hand, writes it and touches out/kernel/.built itself.
 KERNEL := out/kernel/.built
 kernel: $(KERNEL)
 work/kernel-head: FORCE
@@ -95,11 +103,20 @@ fpga: ; @echo "NOFPGA is set: the FPGA design is left out"
 IMAGE := out/sdimage/de25-nano-nofpga.img
 endif
 
-# ---- Task P: the packages
-PACKAGES := out/packages/.built
+# ---- Task P: the packages, each made on its own from what it needs
+PKG_SRC := $(call src,packages) fpga/BOOT_NAME LICENSE
+PKG_NAMES := tools u-boot keyring kernel $(if $(FPGA),hps-image core)
+PACKAGES := $(PKG_NAMES:%=out/packages/.built-%)
 packages: $(PACKAGES)
-$(PACKAGES): $(call src,packages) fpga/BOOT_NAME LICENSE $(UBOOT) $(KERNEL) $(FPGA)
-	$(call run,P,packages/build.sh)
+tools-package u-boot-package keyring-package kernel-package hps-image-package core-package: \
+%-package: out/packages/.built-%
+out/packages/.built-tools: $(PKG_SRC)
+out/packages/.built-u-boot: $(PKG_SRC) $(UBOOT)
+out/packages/.built-keyring: $(PKG_SRC)
+out/packages/.built-kernel: $(PKG_SRC) $(KERNEL)
+out/packages/.built-hps-image out/packages/.built-core: $(PKG_SRC) $(FPGA)
+out/packages/.built-%:
+	$(call run,P-$*,packages/build.sh $*)
 	@touch $@
 
 # ---- Task I: the card image

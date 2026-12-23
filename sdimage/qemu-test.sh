@@ -29,6 +29,6 @@ if command -v qemu-system-aarch64 >/dev/null && command -v mcopy >/dev/null &&
    command -v dpkg-deb >/dev/null && command -v ssh >/dev/null; then
     exec sh "$top/sdimage/qemu/inner.sh" "$top" "$img" $pkgs
 fi
-docker build -q -t de25-nano-qemu "$top/sdimage/qemu" >/dev/null
-exec docker run --rm -v "$top":"$top":ro -v "$img":/image.img:ro ${pkgs:+-v "$pkgs":"$pkgs":ro} \
+docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-qemu "$top/sdimage/qemu" >/dev/null
+exec docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -v "$top":"$top":ro -v "$img":/image.img:ro ${pkgs:+-v "$pkgs":"$pkgs":ro} \
     de25-nano-qemu sh "$top/sdimage/qemu/inner.sh" "$top" /image.img $pkgs

@@ -33,7 +33,7 @@
 +`include "ext/ports.svh"
 +    //
 +    // GPIO 0 header (JP1): 5 V on pin 11, GND on 12 and 30, 3.3 V on 29
-+    // Pins 1 and 3: 10 MHz inputs for eth0's PTP clock (src/ptp_refclk.sv), for a derived
++    // Pins 1 and 3: 10 MHz inputs for EMAC0's PTP clock (src/ptp_refclk.sv), for a derived
 +    // design to read too; never driven. Pins 2 and 4: driven low, a return beside each.
 +    input  wire         jp1_1_10m,
 +    input  wire         jp1_3_10m,
@@ -107,7 +107,7 @@
  
      // Directly loop reset request signal to the reset acknowledge signals.
      logic h2f_warm_reset_handshake_reset_ack;
-@@ -157,6 +197,96 @@
+@@ -157,6 +197,106 @@
      assign h2f_warm_reset_handshake_reset_ack = h2f_warm_reset_handshake_reset_req;
  
      // Baseline-A55 system top module
@@ -118,15 +118,15 @@
 +    wire [63:0]  hub_cnt;
 +    // The SoC's two SPI masters (spi0 and spi1 in the kernel's device tree), for a derived
 +    // design to put on pins of its own; the base puts them on none. From the SoC: the clock,
-+    // data out and two chip selects (low when chosen). To the SoC: data in, driven in
-+    // ext/logic.svh; the base's file ties it high.
++    // data out and two chip selects (low when chosen). To the SoC: data in, held high after
++    // the hook below unless the hook takes it.
 +    wire         spim0_sclk, spim0_mosi, spim0_miso, spim0_ss0_n, spim0_ss1_n;
 +    wire         spim1_sclk, spim1_mosi, spim1_miso, spim1_ss0_n, spim1_ss1_n;
 +    // The PTP reference clock input from the FPGA (emac_ptp_clk), driven by ptp_refclk below:
 +    // the system clock, or 400 MHz made from a 10 MHz pin or the board clock once U-Boot has
-+    // asked for it. A MAC counts it only if its device tree node has altr,f2h_ptp_ref_clk (then
-+    // the System Manager's ptp_clk_sel, set by Linux, chooses it): the overlay that
-+    // "de25-fpga set eth0-clock" installs.
++    // asked for it. The MACs count it once the System Manager's ptp_clk_sel, one bit for all
++    // three, chooses it; Linux sets that bit when a MAC's device tree node has
++    // altr,f2h_ptp_ref_clk: EMAC0's, in the overlay "de25-fpga set emac0-clock" installs.
 +    wire         emac_ptp_ref_clk;
 +    wire         ptp_ref_in, ptp_ref_pll_rst, ptp_ref_pll_clk, ptp_ref_pll_locked;
 +    wire [4:0]   ptp_ref_csr_address;
@@ -168,9 +168,19 @@
 +
 +    // Hook: the declarations and logic of a derived design. It comes before the system below
 +    // so that the hook among its connections can use what is declared here. The file must
-+    // drive fpga2hps_interrupts, hub_cnt_clk, hub_cnt, spim0_miso and spim1_miso; the base's
-+    // file ties them off and does nothing else.
++    // drive fpga2hps_interrupts, hub_cnt_clk and hub_cnt; the base's file ties them off and
++    // does nothing else.
 +`include "ext/logic.svh"
++
++    // The SPI masters' data inputs, held high unless the hook takes them: a derived design
++    // that uses SPI master 0 defines EXT_USES_SPIM0 in its ext/logic.svh and drives
++    // spim0_miso there; SPI master 1 likewise, with EXT_USES_SPIM1 and spim1_miso.
++`ifndef EXT_USES_SPIM0
++    assign spim0_miso = 1'b1;
++`endif
++`ifndef EXT_USES_SPIM1
++    assign spim1_miso = 1'b1;
++`endif
 +
 +    wire hdlcd_irq;
 +    wire [31:0] dma_addr;
@@ -204,7 +214,7 @@
      baseline_top u_baseline_top (
          // Board PLL reference clock
          .pll_refclk_100_clk                   (pll_refclk_100),
-@@ -172,6 +302,20 @@
+@@ -172,6 +312,20 @@
          // HPS reset to the fabric
          .h2f_warm_reset_handshake_reset_req   (h2f_warm_reset_handshake_reset_req),
          .h2f_warm_reset_handshake_reset_ack   (h2f_warm_reset_handshake_reset_ack),
@@ -225,7 +235,7 @@
          // HPS EMIF interface
          .emif_hps_emif_mem_0_mem_cs           (emif_hps_emif_mem_0_mem_cs),
          .emif_hps_emif_mem_0_mem_ca           (emif_hps_emif_mem_0_mem_ca),
-@@ -228,16 +372,432 @@
+@@ -228,16 +382,432 @@
          .hps_io_gpio41                        (hps_gpio1_io19),
          //
          // Interrupts
@@ -628,7 +638,7 @@
 +    end
 +    assign hdmi_diag = {hdmi_bad_stretch != 27'd0, hdmi_lost_lock, hdmi_lock_sync[1]};
 +
-+    // eth0's PTP reference clock: off until U-Boot asks for a reference (registers at
++    // The EMACs' PTP reference clock: off until U-Boot asks for a reference (registers at
 +    // 0x20010100); src/ptp_refclk.sv says how it is checked and taken.
 +    ptp_refclk u_ptp_refclk (
 +        .clk               (sys_clk_100),
@@ -713,7 +723,7 @@
 +# DE25-Nano user manual, tables 3-7 and 3-12:
 +# GPIOn_D[0..9] = header pins 1-10, [10..25] = 13-28, [26..35] = 31-40.
 +#============================================================
-+# eth0's PTP reference clock (src/ptp_refclk.sv): pins 1 and 3 of each header, 10 MHz inputs
++# The EMACs' PTP reference clock (src/ptp_refclk.sv): pins 1 and 3 of each header, 10 MHz inputs
 +# (weak pull-ups: with nothing connected a pin stays high); pins 2 and 4, driven low as a
 +# return beside each.
 +set_location_assignment PIN_H16 -to jp1_1_10m
@@ -739,8 +749,8 @@
 +# The PLLs, each at the site where it has been tested on a board, so that a derived design keeps
 +# them there (Quartus fails a design that cannot) and fpga/build.sh checks the fit did. A PLL
 +# fed from the fabric does not work at every site: at IOPLL_X106_Y2_N346, where a derived
-+# design's fit once put eth0's PTP clock PLL, it never locked, on a pin or on the board clock,
-+# held in reset until asked or released from the start, with no warning from Quartus (derby,
++# design's fit once put EMAC0's PTP clock PLL, it never locked, on a pin or on the board clock,
++# held in reset until asked or released from the start, with no warning from Quartus (seen on a board,
 +# 7 December 2026). A clock from the fabric enters the periphery only at the die's left and right
 +# edges: a PLL fed from the fabric belongs in an edge block (X121_Y31, X121_Y6, X1_Y3), not a middle
 +# one (X106_Y2, X106_Y53), which works only from a dedicated pin of its own block.
@@ -931,13 +941,12 @@
 +set_instance_assignment -name IO_STANDARD "1.1-V" -to ddrb_oct_0_oct_rzqin
 --- a/baseline_a55.sdc
 +++ b/baseline_a55.sdc
-@@ -25,4 +25,23 @@
+@@ -25,4 +25,22 @@
  
  # Use -no_synchronizer for the following intra-clock false paths
  set_false_path -no_synchronizer -from [get_registers {*|u_clks_and_rsts|clks_and_rsts|fpga_reset_n_sync|dreg[1]}] -to [get_registers {*|altera_reset_synchronizer_int_chain[1]}]
 -set_false_path -no_synchronizer -from [get_registers {*|u_fabric_subsys|rst_controller|r_sync_rst}] -to [get_registers {*|altera_reset_synchronizer_int_chain[1]}]
 \ No newline at end of file
-+set_false_path -no_synchronizer -from [get_registers {*|u_fabric_subsys|rst_controller|r_sync_rst}] -to [get_registers {*|altera_reset_synchronizer_int_chain[1]}]
 +# HDMI scan-out (src/video_scanout.sv): the pixel clock comes from its own PLL and is unrelated to
 +# the system clock. The crossings are a gray-coded FIFO and two-stage synchronisers; the FIFO
 +# word is stable when the pixel side reads it. (By register name: the pixel clock is not yet

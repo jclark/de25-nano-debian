@@ -21,10 +21,10 @@ for f in fpga.rbf fpga.dtbo boot-name; do [ -s "$in/$f" ] || fail "no $f in $in,
 if command -v dpkg-deb >/dev/null; then
     exec sh "$top/packages/inner.sh" core "$name" "$(cat "$in/boot-name")" "$version" "$in" "$out"
 fi
-docker build -q -t de25-nano-sdimage "$top/sdimage" >/dev/null
+docker build -q --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" -t de25-nano-sdimage "$top/sdimage" >/dev/null
 mounts="-v $out:$out"
 [ "$in" = "$out" ] || mounts="$mounts -v $in:$in:ro"
 # shellcheck disable=SC2086
-exec docker run --rm --user "$(id -u):$(id -g)" -e DESCRIPTION \
+exec docker run --rm --platform "linux/$(uname -m | sed -e s/x86_64/amd64/ -e s/aarch64/arm64/)" --user "$(id -u):$(id -g)" -e DESCRIPTION \
     -v "$top":"$top":ro $mounts \
     de25-nano-sdimage sh "$top/packages/inner.sh" core "$name" "$(cat "$in/boot-name")" "$version" "$in" "$out"

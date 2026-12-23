@@ -118,8 +118,8 @@ if [ -z "$applied" ]; then
         fail "the sources have changed since $design was prepared: delete $work"
 fi
 
-# 2. Compile. Altera's Makefile generates the Platform Designer output, builds the firmware of
-# the design's self-test processor, and runs synthesis, fitter, timing analysis and assembler.
+# 2. Compile. Altera's Makefile generates the Platform Designer output and runs synthesis,
+# fitter, timing analysis and assembler.
 # It stops with an error if timing is not met. It does not notice later source changes; the
 # check above does.
 (cd "$design" && "$q" make build)
@@ -127,7 +127,7 @@ sof=$design/output_files/baseline_a55.sof
 [ -f "$sof" ] || fail "the compile did not produce $sof"
 # The base's PLLs must be where its assignments put them, the sites tested on a board: a PLL fed
 # from the fabric has been seen not to lock at another site, without a word from Quartus
-# (fpga/README.md, "eth0's PTP clock from the FPGA"). A derived design's assignments can
+# (fpga/README.md, "EMAC0's PTP clock from the FPGA"). A derived design's assignments can
 # override the base's, so look at what the fit did.
 for pll in "u_shell_subsys|u_clks_and_rsts|clks_and_rsts|u_sys_pll|iopll_0 IOPLL_X106_Y53_N346" \
            "hdmi_pll|altera_iopll_inst IOPLL_X121_Y6_N846" \

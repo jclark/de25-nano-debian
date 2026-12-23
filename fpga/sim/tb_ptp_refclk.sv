@@ -34,7 +34,7 @@ endmodule
 // period or 200 ns without an edge, never locked in reset; refuse: never locks; chatter: the
 // lock goes up and down every 2 us; drop_once: one drop of 1 us, 2 us after the first lock.
 // Its output runs at 400 MHz only while locked (the pessimistic case).
-// Unlike the real PLL it locks whatever its reference did before: on derby a PLL whose reference
+// Unlike the real PLL it locks whatever its reference did before: on a board a PLL whose reference
 // was a constant from configuration until it was released never locked (src/ptp_refclk.sv).
 module pll_model (input logic refin, input logic rst, input logic refuse, input logic chatter,
                   input logic drop_once, output logic locked, output logic clk_out);

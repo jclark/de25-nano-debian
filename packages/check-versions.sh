@@ -1,77 +1,123 @@
 #!/bin/sh
-# Check that every package whose sources have changed since the previous release has a
-# higher version in packages/VERSIONS than it had there. packages/release.sh runs it first.
+# Check the versions of the packages in out/ against those apt/packages lists: a package whose
+# contents have changed needs a higher version than the listed one. packages/release.sh runs it
+# first; run it any time after "make packages" to see what a release would need.
 #
-# Usage: packages/check-versions.sh [TAG]
-# Each package is compared with the release that apt/packages lists it from; one not listed
-# from this repository, with TAG (default: the newest v* tag that HEAD contains, other than
-# the one being made, VERSION in the environment).
+# Usage: packages/check-versions.sh
 #
-# The sources are compared with the working tree, so changes not yet committed count too.
-# Also KERNEL_REVISION in kernel/build.sh, against what is under kernel/. Not checked: the HPS
-# image, whose version is raised for the SoC settings, the SPL or the Quartus version, not
-# for every change under fpga/ (packages/README.md, "Versions"); linux-image-de25-nano,
-# whose version comes from the kernel package's.
+# - de25-nano-fpga-tools, de25-nano-u-boot, de25-nano-archive-keyring, linux-image-de25-nano,
+#   linux-headers-de25-nano: by their contents. One with the listed version is compared with the listed file: the files
+#   in it, their modes, owners and sizes, and its control fields. Any difference needs a higher
+#   version; none, and the release uses the listed file. The same sources give the same
+#   contents: the dates in them are fixed.
+# - de25-nano-core-base: by its sources, since Quartus gives a different core image at every
+#   compile. If they differ from those of the release it is listed from (changes not yet
+#   committed count too), its version must be higher.
+# - The kernel package (and its headers package, which has the same release and version): a new
+#   commit of the kernel's source gives it a new name, and needs nothing more. With the listed name, its configuration (out/kernel/config) must be the
+#   listed release's, or else KERNEL_REVISION in kernel/build.sh must be raised.
+# - The HPS image: not checked. Its version follows the SoC settings, the SPL and the Quartus
+#   version (packages/README.md, "Versions"), and packages/build.sh keeps the listed file.
 set -eu
-top=$(cd "$(dirname "$0")/.." && pwd)
+top=$(cd "$(dirname "$0")/.." && pwd); prog=packages/check-versions.sh
 cd "$top"
-fail() { echo "packages/check-versions.sh: $*" >&2; exit 1; }
-[ $# -le 1 ] || { sed -n '2,14p' "$0"; exit 2; }
-if [ $# -eq 1 ]; then
-    prev=$1
-    git rev-parse -q --verify "refs/tags/$prev" >/dev/null || fail "no tag $prev"
-else
-    prev=$(git tag --list 'v[0-9]*' --sort=-v:refname --merged HEAD | grep -vx "${VERSION:-}" | head -n 1 || :)
-fi
+. "$top/apt/lib.sh"
+[ $# -eq 0 ] || { sed -n '2,20p' "$0"; exit 2; }
+. packages/VERSIONS
+o=out/packages
 bad=0
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+listed() { entries apt/packages | awk -v p="$1" '$1 == p'; }   # listed PACKAGE: its line
 
-# The tag of this repository's release that apt/packages lists PACKAGE from ("kernel": the
-# kernel package), or nothing. A listed package is compared with the sources it was built
-# from: the tag of its release, not just the newest tag.
-listed_tag() {
-    sed -e 's/#.*//' apt/packages 2>/dev/null | awk -v p="$1" '
-        ($1 == p || (p == "kernel" && $1 ~ /^linux-image-/ && $1 != "linux-image-de25-nano")) &&
-        $3 == "jclark/de25-nano-debian" { print $4; exit }'
+# What is compared of a package: its files and control files, and the list of its contents
+# with modes, owners and sizes (dpkg-deb -c without the dates).
+contents() {    # contents DEB DIR
+    mkdir -p "$2"
+    debx -R "$1" "$2/tree"
+    debx -c "$1" | awk '{ $4 = $5 = ""; print }' > "$2/list"
 }
 
-# PACKAGE=NAME check VARIABLE PATH...: the version named VARIABLE, for the package NAME made
-# from PATH... and, unless FILE is set to another file than packages/VERSIONS, what all of
-# them are made from.
-check() {
-    var=$1; shift
-    file=${FILE:-packages/VERSIONS}
-    base=$(listed_tag "$PACKAGE"); base=${base:-$prev}
-    if [ -z "$base" ]; then echo "$var: no earlier release"; return 0; fi
-    git rev-parse -q --verify "refs/tags/$base" >/dev/null || fail "no tag $base here, which apt/packages lists $PACKAGE from: git fetch --tags"
-    new=$(sed -n "s/^$var=//p" "$file")
-    was=$(git show "$base:$file" 2>/dev/null | sed -n "s/^$var=//p")
-    [ -n "$new" ] || fail "no $var in $file"
-    if [ -z "$was" ]; then
-        echo "$var=$new: new since $base"
-        return 0
-    fi
-    # What every package is made from, besides its own files; pages are not sources.
-    [ -n "${FILE:-}" ] || set -- "$@" packages/inner.sh packages/build.sh LICENSE
-    set -- "$@" ':(exclude,glob)**/README.md'
-    changed=$({ git diff --name-only "$base" -- "$@"; git ls-files --others --exclude-standard -- "$@"; } | sort -u)
-    if dpkg --compare-versions "$new" lt "$was"; then
-        echo "$var=$new: lower than $was in $base" >&2; bad=1
-    elif [ -n "$changed" ] && ! dpkg --compare-versions "$new" gt "$was"; then
-        echo "$var=$new: as in $base, but its sources have changed since:" >&2
-        printf '%s\n' "$changed" | sed -e 's/^/    /' -e '10q' >&2
-        [ "$(printf '%s\n' "$changed" | wc -l)" -le 10 ] || echo "    ..." >&2
-        bad=1
-    elif [ -n "$changed" ]; then
-        echo "$var=$new: raised from $was in $base; its sources have changed"
+by_contents() { # by_contents PACKAGE FILE
+    p=$1 f=$2
+    [ -f "$f" ] || fail "no $f: make packages"
+    v=$(field "$f" Version); l=$(listed "$p")
+    if [ -z "$l" ]; then echo "$p $v: not listed"; return 0; fi
+    set -- $l
+    if vercmp "$v" gt "$2"; then echo "$p $v: raised from the listed $2"; return 0; fi
+    if vercmp "$v" lt "$2"; then echo "$p $v: lower than the listed $2" >&2; bad=1; return 0; fi
+    lf=$(fetch "$3" "$4" "$5" "$6") || fail "cannot download $5 from $3 $4"
+    rm -rf "$tmp/listed" "$tmp/built"
+    contents "$lf" "$tmp/listed"; contents "$f" "$tmp/built"
+    if diff -r "$tmp/listed" "$tmp/built" > "$tmp/diff"; then
+        echo "$p $v: as listed (from $4)"
     else
-        echo "$var=$new: sources unchanged since $base"
+        echo "$p $v: as listed (from $4), but its contents differ: raise its version. What differs:" >&2
+        diff -rq "$tmp/listed/tree" "$tmp/built/tree" | sed -e "s|$tmp/[a-z]*/tree/||g" -e 's/^/    /' | head -n 10 >&2 || :
+        diff "$tmp/listed/list" "$tmp/built/list" | sed -n 's/^[<>]/    &/p' | head -n 10 >&2 || :
+        bad=1
     fi
 }
-PACKAGE=de25-nano-fpga-tools check TOOLS_VERSION packages/fpga-tools ':(exclude)packages/fpga-tools/test.sh'
-PACKAGE=de25-nano-u-boot check UBOOT_VERSION u-boot packages/boot
-PACKAGE=de25-nano-core-base check CORE_BASE_VERSION fpga ':(exclude)fpga/example' packages/mkdeb-core
-PACKAGE=de25-nano-archive-keyring check KEYRING_VERSION packages/archive-keyring
-# The kernel package: a new commit of its source gives it a new name; a change here, without
-# one, needs a higher KERNEL_REVISION (kernel/build.sh).
-PACKAGE=kernel FILE=kernel/build.sh check KERNEL_REVISION kernel
+
+by_contents de25-nano-fpga-tools "$o/de25-nano-fpga-tools_${TOOLS_VERSION}_all.deb"
+by_contents de25-nano-u-boot "$o/de25-nano-u-boot_${UBOOT_VERSION}_arm64.deb"
+by_contents de25-nano-archive-keyring "$o/de25-nano-archive-keyring_${KEYRING_VERSION}_all.deb"
+kmeta=$(ls $o/linux-image-de25-nano_*_arm64.deb 2>/dev/null | head -n 1)
+[ -n "$kmeta" ] || fail "no linux-image-de25-nano in $o: make packages"
+by_contents linux-image-de25-nano "$kmeta"
+hmeta=$(ls $o/linux-headers-de25-nano_*_arm64.deb 2>/dev/null | head -n 1)
+[ -n "$hmeta" ] || fail "no linux-headers-de25-nano in $o: make packages"
+by_contents linux-headers-de25-nano "$hmeta"
+
+# ---- The core, by its sources: those of the release it is listed from, with changes not yet
+# committed. Pages are not sources.
+l=$(listed de25-nano-core-base)
+if [ -z "$l" ]; then
+    echo "de25-nano-core-base $CORE_BASE_VERSION: not listed"
+else
+    set -- $l; was=$2; tag=$4
+    git rev-parse -q --verify "refs/tags/$tag" >/dev/null || fail "no tag $tag here, which apt/packages lists de25-nano-core-base from: git fetch --tags"
+    # packages/build.sh: the core package's description is there.
+    set -- fpga ':(exclude)fpga/example' packages/mkdeb-core packages/inner.sh packages/build.sh LICENSE ':(exclude,glob)**/README.md'
+    changed=$({ git diff --name-only "$tag" -- "$@"; git ls-files --others --exclude-standard -- "$@"; } | sort -u)
+    if vercmp "$CORE_BASE_VERSION" lt "$was"; then
+        echo "de25-nano-core-base $CORE_BASE_VERSION: lower than the listed $was" >&2; bad=1
+    elif vercmp "$CORE_BASE_VERSION" gt "$was"; then
+        echo "de25-nano-core-base $CORE_BASE_VERSION: raised from the listed $was"
+    elif [ -n "$changed" ]; then
+        echo "de25-nano-core-base $CORE_BASE_VERSION: as listed (from $tag), but its sources have changed since: raise CORE_BASE_VERSION. They are:" >&2
+        printf '%s\n' "$changed" | sed -e 's/^/    /' -e '10q' >&2
+        bad=1
+    else
+        echo "de25-nano-core-base $CORE_BASE_VERSION: as listed (from $tag), sources unchanged"
+    fi
+fi
+
+# ---- The kernel package, by its name (the kernel's commit) and its configuration.
+kdeb=$(ls out/kernel/linux-image-*_arm64.deb 2>/dev/null | head -n 1)
+[ -n "$kdeb" ] || fail "no kernel package in out/kernel: make kernel"
+kpkg=$(field "$kdeb" Package); kver=$(field "$kdeb" Version)
+l=$(listed "$kpkg")
+if [ -z "$l" ]; then
+    echo "$kpkg $kver: a new kernel"
+else
+    set -- $l
+    if vercmp "$kver" gt "$2"; then
+        echo "$kpkg $kver: raised from the listed $2"
+    elif vercmp "$kver" lt "$2"; then
+        echo "$kpkg $kver: lower than the listed $2" >&2; bad=1
+    else
+        c=config-${kpkg#linux-image-}
+        s=$(release_assets "$3" "$4" | awk -v a="$c" '$1 == a { print $2 }')
+        [ -n "$s" ] || fail "release $4 has no $c"
+        mkdir -p "$tmp/config"; asset_download "$3" "$4" "$c" "$tmp/config"
+        [ "$(sha_of "$tmp/config/$c")" = "$s" ] || fail "$c of $4 is not what GitHub says it is"
+        if cmp -s "$tmp/config/$c" out/kernel/config; then
+            echo "$kpkg $kver: as listed (from $4), the same configuration"
+        else
+            echo "$kpkg $kver: as listed (from $4), but its configuration differs: raise KERNEL_REVISION in kernel/build.sh" >&2
+            bad=1
+        fi
+    fi
+fi
+
 [ $bad = 0 ] || fail "raise the versions above, in packages/VERSIONS or kernel/build.sh (packages/README.md, \"Versions\")"

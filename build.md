@@ -1,78 +1,82 @@
 # Building from source
 
-This page is for building the card image and the packages yourself. To install the released
-image, see [install.md](install.md).
+To install the released card image instead of building from source, see [install.md](install.md).
 
-A board is brought up in two stages. Stage 1 ends with Debian running from an SD card on a
-board that is otherwise untouched. Stage 2 goes on to replace the contents of the board's
-flash, which lets a core image from the card be loaded into the FPGA, and adds the header
-signals, fan control and HDMI.
+Bringing up a board happens in two stages.
+Stage 1 gets Debian running from an SD card without touching the board's flash.
+Stage 2 replaces the contents of the board's flash so U-Boot can load an FPGA core image from the card,
+adding the GPIO header signals, fan control and HDMI output.
 
-The two differ in how the FPGA design is stored. As the board is shipped, Terasic's whole
-FPGA design is in the flash, together with a boot loader, and the chip configures the FPGA
-from the flash at power-on. Changing anything in the design means writing the flash again.
-Stage 2 follows the arrangement of Altera's reference design instead, which Altera calls HPS
-boot first. The flash holds only the HPS image: the SoC's settings, including which of its
-peripherals are connected to the FPGA, and U-Boot's first stage. The FPGA's logic is a file
-on the SD card, the core image, which U-Boot loads into the FPGA at every boot, so changing
-the logic does not need the flash to be written again. Several core images can be installed
-on a card, and one is selected.
+The two stages differ in how the FPGA design is stored.
+From the factory, Terasic's entire FPGA design lives in the QSPI flash alongside the boot loader,
+and the chip configures the FPGA from flash at power-on.
+Changing anything in the design means rewriting the flash.
+Stage 2 uses Altera's HPS boot first arrangement instead.
+The flash holds only the HPS image:
+the SoC settings, including which peripherals are routed to the FPGA,
+and U-Boot's first stage, the SPL.
+The FPGA logic lives on the card as a core image, which U-Boot loads into the FPGA on every boot.
+Changing the FPGA logic does not require rewriting the flash.
+Multiple core images can be installed on the card, with one selected to load.
 
 | | Stage 1 | Stage 2 |
 |---|---|---|
-| What you do | Write an SD card | Also select a core, which has the board's flash written, once: one command on the board, a reboot and a power cycle |
-| The flash | Left as it came from the factory | Holds the HPS image built here. The core image is then a file on the SD card, loaded at every boot. |
-| What you need | Docker | Also Altera's Quartus Pro 26.3, which is free for this FPGA, installed on the build machine (38 GB), to build the FPGA design |
+| What you do | Write an SD card | Also select a core, which has the board's flash written once: one command on the board, a reboot and a power cycle |
+| The flash | Left at factory contents | Holds our HPS image; the core image lives on the card and is loaded at every boot |
+| What you need | Docker | Also Altera's Quartus Pro 26.3, free for this FPGA, installed on the build machine (38 GB) to build the FPGA design |
 | Debian, near-mainline kernel, serial console, Ethernet with its PTP clock | yes | yes |
 | PPS input and output, UART and I2C on the 40-pin headers | no | yes |
-| Fan control | no: the fan runs at its power-on speed, which is loud | yes |
+| Fan control | no: the fan runs at its loud power-on speed | yes |
 | HDMI console, progressive modes at 74.25 and 148.5 MHz | no | yes |
-| The way back | Put the original card back in | One command writes back the copy of the flash that was saved to the card before the write |
+| The way back | Put the original SD card back in | One command restores the factory flash backup saved to the card before writing |
 
-Stage 1 changes nothing on the board, so start there. Stage 2 can follow later with the same
-SD card: one card image serves both. The image has the HPS image and the base core
-installed as packages. Neither is used until a command on the board selects the core: the
-flash is then written at the next boot, and after a power cycle the core is loaded at every
-boot.
+Stage 1 changes nothing on the board, so start there.
+Stage 2 is optional and can follow later on the same SD card.
+A single card image serves both stages, with the HPS image and base core pre-installed as packages.
+Neither takes effect until you select the core on the board.
+That schedules the flash write for the next boot, and after a power cycle the core loads on every boot.
 
 Everything is built from source on one x86-64 Linux machine.
 
 ## What you need
 
-- An x86-64 Linux machine with Docker and git, about 10 GB of free disk, and a network
-  connection.
-- For stage 2: Altera's Quartus Pro 26.3 installed on that machine, with Agilex 5 device
-  support, another 38 GB, and `make cmake patch device-tree-compiler`.
-  Getting the installer needs an account with Altera; [fpga/README.md](fpga/README.md),
-  "Tools to download", has the details. Installing a release needs none of this: its
-  packages carry the built FPGA design.
-- For Task I on x86: qemu-user with binfmt for aarch64 (Debian and Ubuntu: package
-  `qemu-user-static`, or `qemu-user-binfmt`), because the Debian root filesystem is put together
-  by running arm64 programs.
+- An x86-64 Linux machine with Docker, git, about 10 GB of free disk space and a network connection.
+- For stage 2: Altera's Quartus Pro 26.3 with Agilex 5 device support installed on that machine,
+  taking another 38 GB of disk space, plus `make`, `cmake`, `patch` and `device-tree-compiler`.
+  Downloading the installer requires an Altera account.
+  See [fpga/README.md](fpga/README.md#tools-to-download) for details.
+  Installing a release needs none of this because the release packages already include the built FPGA design.
+- For Task I on x86: `qemu-user` with `binfmt` support for `aarch64`,
+  because assembling the Debian root filesystem runs arm64 binaries.
+  On Debian and Ubuntu, install `qemu-user-static` or `qemu-user-binfmt`.
 - A microSD card of 4 GB or more, and the board's USB-C cable for the serial console.
 
-The scripts use this machine's own tools where it has them, and a container where it does
-not, so Docker alone is enough. On Debian or Ubuntu these packages let the kernel, the
-packages, the overlay and the QEMU test run without containers: `gcc-aarch64-linux-gnu
-build-essential bc bison flex libdw-dev libelf-dev libssl-dev debhelper dpkg-dev rsync cpio
-kmod` (kernel), `u-boot-tools device-tree-compiler` (packages, overlay), `qemu-system-arm
-mtools` (test). U-Boot is always built in its container, which has the particular compiler
-it needs, and so is the image, which needs root.
+The build scripts use locally installed tools when available and fall back to Docker containers otherwise,
+so Docker alone is sufficient.
+On Debian or Ubuntu, installing these packages
+lets the packages, overlay and QEMU test run natively without containers:
+`u-boot-tools device-tree-compiler` for the packages and overlay,
+and `qemu-system-arm mtools` for the QEMU test.
+U-Boot and TF-A always build in their container, Debian trixie with its cross-compiler, as the kernel does.
+The kernel always builds in its container, Debian trixie, because modules for it are built on the board with trixie's compiler.
+The SD card image always builds in a container because it requires root.
 
 ## Tasks
 
-There are five tasks, each with a letter. Four are builds from source; Task P puts their
-results into packages.
+The build is split into five tasks, each identified by a letter.
+Four build components from source.
+Task P packages their outputs.
 
-- **B**: U-Boot (the boot loader), with TF-A
-- **K**: the kernel
-- **F**: the FPGA design
-- **P**: the packages
-- **I**: the SD card image
+- B: U-Boot, the boot loader, with TF-A
+- K: the kernel
+- F: the FPGA design
+- P: the Debian packages
+- I: the SD card image
 
-In the diagram a rectangle is a task, a slanted box is a file, a trapezoid is something you do
-by hand, and a cylinder is storage on the board. Solid arrows are needed for stage 1; dashed
-arrows only for stage 2.
+In the diagram below, rectangles are tasks, parallelograms are files,
+trapezoids are manual steps and cylinders are storage on the board.
+Solid arrows are required for stage 1.
+Dashed arrows are only needed for stage 2.
 
 ```mermaid
 flowchart LR
@@ -84,6 +88,8 @@ flowchart LR
   itb[/"u-boot.itb"/]
   spl[/"SPL<br/>u-boot-spl-dtb.hex"/]
   kpkg[/"kernel package"/]
+  khdr[/"kernel headers package"/]
+  hdr[/"linux-headers-de25-nano<br/>and the headers package:<br/>the APT archive, not the image"/]
   rbf[/"core image and overlay<br/>fpga.rbf, fpga.dtbo"/]
   rpd[/"HPS image<br/>hps.rpd"/]
   tools[/"de25-nano-fpga-tools,<br/>de25-nano-u-boot,<br/>linux-image-de25-nano,<br/>de25-nano-archive-keyring"/]
@@ -98,6 +104,8 @@ flowchart LR
   P1 --> spl -.-> P3
   P2 --> kpkg --> P4
   kpkg --> P5
+  P2 --> khdr --> P5
+  P5 --> hdr
   P3 -.-> rbf -.-> P5
   P3 -.-> rpd -.-> P5
   P5 --> tools --> P4
@@ -109,111 +117,121 @@ flowchart LR
 
 | Task | Builds | Produces | Needs first | Tool | Instructions |
 |---|---|---|---|---|---|
-| B | U-Boot, with TF-A | `u-boot.itb` for the card; the SPL for the HPS image | nothing | Docker | [u-boot/README.md](u-boot/README.md) |
-| K | Kernel | the kernel as a Debian package: kernel, modules and device trees | nothing | Docker | [kernel/README.md](kernel/README.md) |
-| F | FPGA design | the core image `fpga.rbf`, its overlay `fpga.dtbo`, and the HPS image for the flash | the SPL from Task B, for its last step | Quartus Pro 26.3 | [fpga/README.md](fpga/README.md) |
-| P | Packages | `de25-nano-fpga-tools`, `de25-nano-u-boot`, `de25-nano-archive-keyring`, `linux-image-de25-nano`, `de25-nano-hps-image-base`, `de25-nano-core-base` | Task B for the second, Task K for the fourth, Task F for the last two | Docker | [packages/README.md](packages/README.md) |
-| I | SD card image | the card image, one for both stages | Tasks K and P | Docker, qemu-user | [sdimage/README.md](sdimage/README.md) |
+| B | U-Boot with TF-A | `u-boot.itb` for the card; the SPL for the HPS image | nothing | Docker | [u-boot/README.md](u-boot/README.md) |
+| K | Kernel | Debian kernel package: kernel, modules and device trees | nothing | Docker | [kernel/README.md](kernel/README.md) |
+| F | FPGA design | core image `fpga.rbf`, its overlay `fpga.dtbo` and the HPS image for flash | SPL from Task B, for its last step | Quartus Pro 26.3 | [fpga/README.md](fpga/README.md) |
+| P | Packages | `de25-nano-fpga-tools`, `de25-nano-u-boot`, `de25-nano-archive-keyring`, `linux-image-de25-nano`, `linux-headers-de25-nano`, `de25-nano-hps-image-base`, `de25-nano-core-base` | Task B for the second, Task K for the fourth and fifth, Task F for the last two | Docker | [packages/README.md](packages/README.md) |
+| I | SD card image | one card image serving both stages | Tasks K and P | Docker, qemu-user | [sdimage/README.md](sdimage/README.md) |
 
-The results are `out/sdimage/de25-nano.img`, and the packages in `out/kernel/` and
-`out/packages/`, with which a running board is updated without a new card. Write the image
-to a card and carry on as in [install.md](install.md), with that file in place of the
-downloaded one. [flash-jtag.md](flash-jtag.md) has the other way of writing the flash, over
-JTAG.
+The build outputs are `out/sdimage/de25-nano.img` and the packages in `out/kernel/` and `out/packages/`.
+Those packages can also be used to update a running board without rewriting the card.
+Write the image to a card and follow [install.md](install.md) from there,
+using your built file in place of the downloaded one.
+[flash-jtag.md](flash-jtag.md) covers the other way of writing the flash, over JTAG.
 
-Another FPGA design can be built on the one here, from its own repository, and installed
-beside it as a package: [fpga/README.md](fpga/README.md), "Building on this design".
+To build your own FPGA design on top of this one in a separate repository
+and install it alongside the base core as a package,
+see "Building on this design" in [fpga/README.md](fpga/README.md#building-on-this-design).
 
 ## Order of work
 
 For HDLCD, first check that the kernel branch includes the
-[two display bridge fixes](kernel/README.md#source). If it lacks them, apply them
-to a separate checkout and set `LINUX_REPO=file:///absolute/path/to/checkout`
-in the environment before the first build.
+[two display driver fixes](kernel/README.md#source).
+If it lacks them, apply them to a separate checkout and set
+`LINUX_REPO=file:///absolute/path/to/checkout` in the environment before the first build.
 
-`make` does all of it, and only what is needed:
+`make` runs everything in the right order and only rebuilds what is out of date:
 
 ```
-make -j3            # everything that is out of date, up to the card image
-make -j3 test       # the same, then boot the image in QEMU and check it
+make -j3            # build everything out of date, up to the SD card image
+make -j3 test       # same, then boot the image in QEMU and run checks
 ```
 
-A task is run again only when something it is made from has changed: its own files in this
-repository, or the output of a task it uses. So after a change to the packages, `make`
-rebuilds the packages and the image and leaves U-Boot, the kernel and the FPGA design
-alone, and a second `make` straight after the first does nothing. `-j3` lets tasks run at
-the same time: the kernel alongside U-Boot and the FPGA design, which follows U-Boot
-because it uses U-Boot's SPL. Each task prints a line when it starts and when it finishes,
-and keeps its output in `work/logs/`.
+Each task only reruns when one of its inputs has changed,
+either its own files in this repository or the output of an upstream task.
+After editing something under `packages/`, `make` rebuilds only the packages and the card image,
+leaving U-Boot, the kernel and the FPGA design untouched.
+Running `make` again straight away does nothing.
+With `-j3`, independent tasks run in parallel:
+the kernel builds alongside U-Boot and the FPGA design, while the FPGA design waits for U-Boot's SPL.
+Each task logs a line when it starts and finishes and saves its full output under `work/logs/`.
 
-| | |
+| Target | What it does |
 |---|---|
-| `make u-boot`, `make kernel`, `make fpga`, `make packages`, `make image` | One task, and whatever it needs that is out of date |
-| `make test` | The image, and [the test in QEMU](sdimage/README.md#testing-the-image-without-a-board), which checks it from the kernel upwards. What comes before the kernel, and the board's own hardware, can only be tested on a board. |
-| `make example` | The example design built on the base |
-| `make upgrade-test` | Release 0.2's card upgraded to these packages in a chroot, six ways ([sdimage/README.md](sdimage/README.md#testing-an-upgrade-of-an-earlier-card)) |
-| `make release VERSION=v0.4`, `make release VERSION=v0.3.1 NEW="de25-nano-u-boot"` | The files of a release, with a card image or of some packages only, in `out/release-<version>/` ([packages/README.md](packages/README.md), "Releases"). Its packages reach boards when they are listed in the APT archive ([apt/README.md](apt/README.md)). |
-| `make NOFPGA=1` | Without Task F |
+| `make u-boot`, `make kernel`, `make fpga`, `make packages`, `make image` | Build one task and any out-of-date prerequisites |
+| `make tools-package`, `make u-boot-package`, `make keyring-package`, `make kernel-package`, `make hps-image-package`, `make core-package` | Build one package in `out/packages/`, and only what it is made from: `make u-boot-package` needs U-Boot alone, not the kernel or the FPGA design |
+| `make test` | Build the image and run [the QEMU test](sdimage/README.md#testing-the-image-without-a-board), verifying everything from the kernel upwards. Boot firmware and board hardware can only be tested on a board. |
+| `make example` | Build the example FPGA design on top of the base design |
+| `make upgrade-test` | Test upgrading a release 0.2 card to the current packages in a chroot across six scenarios ([sdimage/README.md](sdimage/README.md#testing-an-upgrade-of-an-earlier-card)) |
+| `make release VERSION=v0.4`, `make release VERSION=v0.3.1 NEW="de25-nano-u-boot"` | Assemble release files, either a full release with a card image or specific packages only, in `out/release-<version>/`; see "Releases" in [packages/README.md](packages/README.md). Packages reach boards once listed in the APT archive ([apt/README.md](apt/README.md)). |
+| `make NOFPGA=1` | Build without Task F |
 
-Two things that a task is made from are outside the repository, and the Makefile looks
-after them. The kernel's source is a branch that moves: each run asks where the branch is,
-and the kernel is rebuilt when it has moved. Altera's own Makefile for the FPGA design does
-not notice changed sources: when a file under `fpga/` has changed, the Makefile deletes
-the design's build tree and builds it again. To force a task, delete its output:
-`rm -rf out/kernel`, for instance.
+The Makefile handles two special cases.
+First, the kernel source tracks a moving branch:
+each run checks the remote branch head and rebuilds the kernel when it has moved.
+Second, Altera's FPGA Makefile does not detect modified source files.
+Whenever anything under `fpga/` changes, the top-level Makefile deletes the FPGA build tree and rebuilds from scratch.
+A change to U-Boot alone does not rebuild the FPGA design: U-Boot carries the date of Terasic's commit,
+not the time of the build, and the SPL in `out/u-boot/` is replaced only when its contents change.
+A kernel built by running `kernel/build.sh` directly is not built again by `make`.
+To force any task to rebuild, remove its output directory, for example `rm -rf out/kernel`.
 
-The tasks can also be run by their own scripts. Tasks B, K and F do not depend on each
-other until the last step of Task F. Tasks P and I come last, in that order.
+You can also run the task scripts directly.
+Tasks B, K and F are independent until the final step of Task F.
+Tasks P and I run last, in order:
 
 ```
 u-boot/build.sh     # Task B, a few minutes
 kernel/build.sh     # Task K, about six minutes on a 24-thread machine
 fpga/build.sh       # Task F, about ten minutes
-packages/build.sh   # Task P, seconds
+packages/build.sh   # Task P, seconds; packages/build.sh u-boot for that package alone
 sdimage/build.sh    # Task I, five to ten minutes
 ```
 
-For stage 1 alone, Task F can be left out. Task P then makes all but
-`de25-nano-hps-image-base` and `de25-nano-core-base`, and Task I makes `de25-nano-nofpga.img`, the same image without the
-HPS image and the core.
+For stage 1 only, you can skip Task F.
+Task P then builds all packages except `de25-nano-hps-image-base` and `de25-nano-core-base`,
+and Task I produces `de25-nano-nofpga.img`, the same image without the HPS and core packages.
 
-Each script fetches the sources it needs into `work/` and leaves its results in `out/`. Both
-directories are created in this repository and are not in git.
+Each script fetches its sources into `work/` and writes outputs to `out/`.
+Both directories are created in the repository root and ignored by git.
 
-If an agent is doing this for you, [AGENTS.md](AGENTS.md) tells it the order, what can run in
-parallel, and where it must stop and ask you (writing the card, anything to do with the flash).
+If an agent is running the build for you, [AGENTS.md](AGENTS.md) covers the build order,
+what can run in parallel
+and where it must stop and ask for confirmation: writing the card and any flash operation.
 
 ## Checking a board
 
-The SoC's serial console is on the board's USB-C socket marked for the USB Blaster, which
-gives a PC two serial ports and the JTAG cable. On Linux the console is
+The SoC's serial console is on the USB-C port labelled for the USB Blaster,
+which presents two serial ports and a JTAG interface to the host PC.
+On Linux the console device is:
 
 ```
 /dev/serial/by-id/usb-TERASIC_DE25-Nano_<serial number>-if02-port0
 ```
 
-at 115200 baud. U-Boot counts down five seconds there before it boots; a key stops it at
-its prompt, and `boot` carries on.
+at 115200 baud.
+U-Boot counts down five seconds before booting.
+Pressing any key stops at its prompt, and `boot` resumes booting.
 
 On the board, in stage 1:
 
 ```
-uname -r                        # the kernel built in Task K
-ip -br addr show end0           # an address from DHCP
-ls /sys/class/ptp/              # ptp0: the Ethernet MAC's clock (ethtool -T end0 names it)
-sudo ethtool -T end0            # hardware timestamping
-systemctl --failed              # nothing
+uname -r                        # kernel built in Task K
+ip -br addr show end0           # IP address from DHCP
+ls /sys/class/ptp/              # ptp0: Ethernet MAC PTP clock (ethtool -T end0 names it)
+sudo ethtool -T end0            # hardware timestamping capabilities
+systemctl --failed              # should be empty
 ```
 
-and in stage 2 also:
+and in stage 2, also:
 
 ```
-sudo de25-fpga status           # the flash holding the HPS image of de25-nano-hps-image-base,
-                                # the core base selected and running
-ls /dev/ttyS1                   # UART0 on the header
+sudo de25-fpga status           # flash holds the HPS image from de25-nano-hps-image-base,
+                                # core base selected and running
+ls /dev/ttyS1                   # UART0 on the GPIO header
 sudo dmesg | grep -i hdlcd
-cat /sys/class/drm/card*-HDMI-A-*/status     # connected with a monitor attached
-cat /sys/class/hwmon/hwmon*/name | grep amc6821    # the fan controller
+cat /sys/class/drm/card*-HDMI-A-*/status    # connected, with a monitor attached
+cat /sys/class/hwmon/hwmon*/name | grep amc6821    # fan controller
 ```
 
-More tests of the header pins and of HDMI are in [tools/](tools/README.md).
+Additional tests for the GPIO header pins and HDMI output are in [tools/](tools/README.md).

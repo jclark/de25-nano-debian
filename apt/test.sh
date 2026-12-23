@@ -20,6 +20,8 @@ refuse() { what=$1; pat=$2; shift 2; if "$@" > "$t/out" 2>&1; then bad "$what (i
 # The scratch repository: apt/ and the archive's public key, with git history.
 r=$t/repo; mkdir -p "$r/packages" "$r/sdimage"
 cp -r "$here/apt" "$r/"; cp -r "$here/packages/archive-keyring" "$r/packages/"; cp "$here/sdimage/Dockerfile" "$r/sdimage/"
+# The tests make up their own releases: start from an empty list, whatever this repository lists.
+sed -i '/^[^#]/d' "$r/apt/packages"
 export GNUPGHOME=$t/gpg; mkdir -m 700 "$GNUPGHOME"
 gpg --batch -q --passphrase '' --quick-gen-key "apt/test.sh key" ed25519 sign 1d 2>/dev/null
 gpg --batch --armor --export > "$r/packages/archive-keyring/de25-nano-archive.asc"
@@ -141,12 +143,43 @@ grep -q 'drop linux-image-7' "$t/out" || bad "the old kernel was not dropped"
 ok "and the old kernel is dropped"
 commit "list v0.4.1"
 
+echo "# Headers"
+mkarm() {       # mkarm OUT PACKAGE VERSION "CONTROL LINES": a small arm64 package
+    mkdeb "$@"
+    sed -i 's/^Architecture: all/Architecture: arm64/' "$t/mk/DEBIAN/control"; dpkg-deb --root-owner-group -b "$t/mk" "$1" >/dev/null
+}
+mkarm "$t/linux-headers-9.9-de25-nano_1_arm64.deb" linux-headers-9.9-de25-nano 1 ""
+mkarm "$t/linux-headers-de25-nano_9.9+1_arm64.deb" linux-headers-de25-nano 9.9+1 "Depends: linux-headers-9.9-de25-nano (= 1), gcc-14"
+release $me v0.4.2 "false false true" "$t/linux-headers-9.9-de25-nano_1_arm64.deb" "$t/linux-headers-de25-nano_9.9+1_arm64.deb"
+run "apt/add of the kernel's headers" sh "$A/add" v0.4.2
+[ "$(awk '$1 ~ /^linux-headers-/' "$r/apt/packages" | wc -l)" = 2 ] || bad "the headers and their metapackage listed"
+run "apt/check with the headers" sh "$A/check" $resolve
+commit "list v0.4.2"
+mkarm "$t/linux-headers-9.8-de25-nano_1_arm64.deb" linux-headers-9.8-de25-nano 1 ""
+mkarm "$t/linux-headers-de25-nano_9.9+2_arm64.deb" linux-headers-de25-nano 9.9+2 "Depends: linux-headers-9.8-de25-nano (= 1)"
+release $me v0.4.3 "false false true" "$t/linux-headers-9.8-de25-nano_1_arm64.deb" "$t/linux-headers-de25-nano_9.9+2_arm64.deb"
+refuse "headers of another kernel than the listed one are refused" "not those of the kernel listed" sh "$A/add" v0.4.3
+git -C "$r" diff --quiet || bad "the refused command changed the list"
+mkarm "$t/linux-image-9.10-de25-nano_1_arm64.deb" linux-image-9.10-de25-nano 1 ""
+rm -rf "$t/rp"; dpkg-deb -R "$t/linux-image-de25-nano_9.9+1_arm64.deb" "$t/rp"
+sed -i -e 's/^Version: .*/Version: 9.10+1/' -e 's/^Depends: [^,]*/Depends: linux-image-9.10-de25-nano (= 1)/' "$t/rp/DEBIAN/control"
+dpkg-deb --root-owner-group -b "$t/rp" "$t/linux-image-de25-nano_9.10+1_arm64.deb" >/dev/null
+mkarm "$t/linux-headers-9.10-de25-nano_1_arm64.deb" linux-headers-9.10-de25-nano 1 ""
+mkarm "$t/linux-headers-de25-nano_9.10+1_arm64.deb" linux-headers-de25-nano 9.10+1 "Depends: linux-headers-9.10-de25-nano (= 1), gcc-14"
+release $me v0.4.4 "false false true" "$t/linux-image-9.10-de25-nano_1_arm64.deb" "$t/linux-image-de25-nano_9.10+1_arm64.deb" \
+    "$t/linux-headers-9.10-de25-nano_1_arm64.deb" "$t/linux-headers-de25-nano_9.10+1_arm64.deb"
+run "apt/add of a new kernel with its headers" sh "$A/add" v0.4.4
+grep -q 'drop linux-headers-9.9-de25-nano' "$t/out" || bad "the old headers were not dropped"
+[ "$(awk '$1 ~ /^linux-headers-/ && $1 != "linux-headers-de25-nano" { print $1 }' "$r/apt/packages")" = linux-headers-9.10-de25-nano ] || bad "the new headers listed"
+ok "and the old headers are dropped"
+commit "list v0.4.4"
+
 echo "# The archive"
 run "apt/build --sign" sh "$A/build" --sign "$t/site"
-ls "$t/site/pool/main" | grep -q 'linux-image-de25-nano_9.9+1_arm64.deb' || bad "pool names from the packages' fields"
+ls "$t/site/pool/main" | grep -q 'linux-image-de25-nano_9.10+1_arm64.deb' || bad "pool names from the packages' fields"
 ok "the pool names files from their fields"
-ls "$t/site/pool/main" | grep -q '^linux-image-7.*~' || bad "the previous list's kernel is kept in the pool"
-grep -q '^Package: linux-image-7' "$t/site/dists/trixie/main/binary-arm64/Packages" && bad "the previous kernel is not in the index"
+ls "$t/site/pool/main" | grep -q '^linux-image-9.9-de25-nano_' || bad "the previous list's kernel is kept in the pool"
+grep -q '^Package: linux-image-9.9-de25-nano' "$t/site/dists/trixie/main/binary-arm64/Packages" && bad "the previous kernel is not in the index"
 ok "the previous list's files are in the pool, not in the index"
 gpgv --keyring "$(gpg --batch --dearmor < "$r/packages/archive-keyring/de25-nano-archive.asc" > "$t/k.gpg"; echo "$t/k.gpg")" \
     "$t/site/dists/trixie/InRelease" 2>/dev/null || bad "InRelease is signed"
