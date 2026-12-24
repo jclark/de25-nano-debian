@@ -401,7 +401,7 @@ Only the 32-byte words intersecting the visible row are fetched. The reader
 splits bursts at 16-word boundaries, joins adjacent beats at the row's byte
 offset and discards unused lanes at the right edge. A pitch that changes the
 offset on each row works too. The kernel needs the
-[HDLCD fixes](../kernel/README.md#source).
+[HDLCD fixes](../kernel/README.md#the-two-hdlcd-fixes).
 
 ### Reusing the display controller
 

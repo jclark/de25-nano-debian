@@ -136,7 +136,7 @@ see "Building on this design" in [fpga/README.md](fpga/README.md#building-on-thi
 ## Order of work
 
 For HDLCD, first check that the kernel branch includes the
-[two display driver fixes](kernel/README.md#source).
+[two display driver fixes](kernel/README.md#the-two-hdlcd-fixes).
 If it lacks them, apply them to a separate checkout and set
 `LINUX_REPO=file:///absolute/path/to/checkout` in the environment before the first build.
 

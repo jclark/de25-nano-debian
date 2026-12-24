@@ -83,15 +83,24 @@ The branch only moves forward: changes are added on top of it, and it is never r
 When the base moves to 7.5, a new branch `de25-nano-mainline/v7.5` will be started, and this
 file will name it.
 
-HDLCD needs two fixes that are in mainline after 7.4, in order. The first,
-[`2c8d0bf4de73`](https://gitlab.freedesktop.org/drm/misc/kernel/-/commit/2c8d0bf4de7356bbb395d3cad435eefd8f693c93),
-attaches the HDMI bridge directly. The second,
-[`e388eae138aa`](https://gitlab.freedesktop.org/drm/misc/kernel/-/commit/e388eae138aa9364caada0a372b5712642188c16),
-fixes cleanup if probe fails. For a branch that lacks them (including `92d997605dbf`),
-apply both to a separate checkout of the branch before building. In a fresh build tree use
-`LINUX_REPO=file:///absolute/path/to/checkout kernel/build.sh` to build that branch locally.
+### The two HDLCD fixes
 
-Configuration: arm64 `defconfig`, then `scripts/kconfig/merge_config.sh` with
+HDMI on an HDLCD core needs two commits that went into mainline after 7.4. **They are not yet
+on `de25-nano-mainline/v7.4`** (as of `92d997605dbf`), and have to be before a release has an
+HDLCD core. Without them the display driver never starts. Apply them in this order:
+
+| Mainline commit | Title | Why |
+|---|---|---|
+| [`2c8d0bf4de73`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=2c8d0bf4de7356bbb395d3cad435eefd8f693c93) | drm/arm/hdlcd: Attach the output bridge directly | The 7.4 driver waits for a component that the ADV7511 driver never registers |
+| [`e388eae138aa`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=e388eae138aa9364caada0a372b5712642188c16) | drm/hdlcd: Fix drm_atomic_helper_shutdown() on the probe error path | Corrects the first commit's cleanup when probe fails |
+
+Both cherry-pick cleanly onto the branch and change only `drivers/gpu/drm/arm`. Until it has
+them, apply them to a separate checkout of the branch and build that, in a fresh build tree,
+with `LINUX_REPO=file:///absolute/path/to/checkout kernel/build.sh`.
+
+### Configuration
+
+arm64 `defconfig`, then `scripts/kconfig/merge_config.sh` with
 `de25-nano.fragment`, whose comments give the reason for each setting. DRM, HDLCD, the ADV7511
 driver for the board's ADV7513 and the Altera GPIO driver for pixel clock selection are built
 in so the console can start before modules load. Older cores supply a `simple-framebuffer`

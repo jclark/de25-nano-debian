@@ -312,7 +312,7 @@ flowchart LR
 The base overlay connects the kernel's HDLCD driver to the ADV7513 transmitter. The
 ADV7511 driver polls for a monitor and reads its EDID. DRM provides the console on
 `/dev/fb0` and lets programs switch buffers on a frame boundary. The display needs
-[the two kernel bridge fixes](kernel/README.md#source).
+[the two kernel bridge fixes](kernel/README.md#the-two-hdlcd-fixes).
 
 Since base 0.10, DRM selects the sync timing and polarity. Base 0.13 also
 lets Linux choose the pixel clock. The same PLL supplies 148.5 MHz for
