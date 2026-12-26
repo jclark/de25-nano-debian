@@ -27,6 +27,15 @@ See [EMAC0's PTP clock from the FPGA](how-it-works.md#emac0s-ptp-clock-from-the-
 To build your own FPGA design on top of this one,
 see [Building on this design](fpga/README.md#building-on-this-design).
 
+This repository makes use of upstream work whose progress is tracked in
+[de25-nano-upstream](https://github.com/jclark/de25-nano-upstream).
+
+The background is covered in three blog posts:
+
+- [DE25-Nano part 1: choosing an SoC FPGA for Linux precision timing](https://satpulse.net/2026/12/22/de25-nano-part-1-choosing-an-soc-fpga-for-linux-precision-timing.html)
+- [DE25-Nano part 2: creating a Debian image](https://satpulse.net/2026/12/22/de25-nano-part-2-creating-a-debian-image.html)
+- [DE25-Nano part 3: PTP grandmaster](https://satpulse.net/2026/12/22/de25-nano-part-3-ptp-grandmaster.html)
+
 The bring-up and this repository were done with AI assistance,
 mostly a mixture of Claude Fable 5.2 and Opus 5.5,
 under my supervision.
